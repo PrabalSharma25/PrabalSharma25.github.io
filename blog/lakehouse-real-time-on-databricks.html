@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lakehouse Real-Time on Databricks (Public Preview): what to check before an app reads your gold tables | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Databricks Lakehouse Real-Time (Public Preview): sizing, 2-minute guardrails, Statement Execution API only, supported tables and an 8-step pre-launch checklist.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/lakehouse-real-time-on-databricks.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Lakehouse Real-Time on Databricks (Public Preview): what to check before an app reads your gold tables">
+<meta property="og:description" content="Prabal Sharma on Databricks Lakehouse Real-Time (Public Preview): sizing, 2-minute guardrails, Statement Execution API only, supported tables and an 8-step pre-launch checklist.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/lakehouse-real-time-on-databricks.html">
+<meta property="article:published_time" content="2026-12-18">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Lakehouse Real-Time on Databricks (Public Preview): what to check before an app reads your gold tables", "description": "Prabal Sharma on Databricks Lakehouse Real-Time (Public Preview): sizing, 2-minute guardrails, Statement Execution API only, supported tables and an 8-step pre-launch checklist.", "datePublished": "2026-12-18", "dateModified": "2026-12-18", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/lakehouse-real-time-on-databricks.html", "url": "https://prabalsharma25.github.io/blog/lakehouse-real-time-on-databricks.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Databricks, Lakehouse Real-Time, SQL warehouse, Unity Catalog, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks</div><h1>Lakehouse Real-Time on Databricks (Public Preview): what to check before an app reads your gold tables</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 18 December 2026</p></header>
+<p>Sooner or later every data team gets the same request. An app, a customer portal or an operations screen needs to read the gold tables, many users will hit it at once, and the answer has to come back in under a second. The usual reply has been to copy the data into a separate serving database and then spend the next year keeping the two in sync.</p>
+<p>On 16 December 2026 Databricks announced Lakehouse Real-Time, written Lakehouse//RT, in Public Preview. It is a serverless SQL warehouse type for low-latency, high-concurrency reads, and it queries Unity Catalog tables in Delta Lake or Apache Iceberg format in place. No copy to a serving database.</p>
+<p>Below is what the docs say it does, where its edges are, and the checklist I'd run before an app team depends on it.</p>
+<h2>Status first</h2>
+<p>Lakehouse//RT is Public Preview. A workspace admin turns it on with the "Lakehouse RT" toggle on the workspace Previews page, and the workspace has to be in a supported region. The docs say it is in active development, so performance and features can change. Table lineage capture for it is also Public Preview, added on 17 December.</p>
+<p>You create one from Compute, SQL Warehouses, Create SQL Warehouse, then Real-Time. One detail matters for planning: you can't upgrade an existing warehouse to Lakehouse//RT, and you can't downgrade a Lakehouse//RT warehouse back. It is a new warehouse with a new ID, so every client that points at it needs that ID.</p>
+<h2>Sizing works differently</h2>
+<p>Two settings matter here, and they answer different questions.</p>
+<p>Query size (Small, Medium, Large or X-Large) sets the most compute one query can use. It also sets the minimum compute, and the minimum billing, while the warehouse is running. Autoscaling is measured in DBUs, not clusters, and caps at 960 DBUs per hour.</p>
+<p>Databricks' advice is to pick the smallest query size that meets your latency target, then raise the autoscaling maximum if queries queue at peak. Setting query size to X-Large "for safety" raises your floor bill for every hour the warehouse is up.</p>
+<h2>The guardrails are tight on purpose</h2>
+<p>Every query runs inside fixed limits:</p>
+<table><thead><tr><th>Guardrail</th><th>Limit</th></tr></thead><tbody><tr><td>Query runtime</td><td>2 minutes</td></tr><tr><td>Statement timeout</td><td>1 minute default, up to 2 minutes</td></tr><tr><td>Shuffle bytes written per stage</td><td>300 GB</td></tr><tr><td>Spill size (when spill is on)</td><td>30 GB</td></tr><tr><td>Files listed after pruning</td><td>10,000 by default, up to 50,000</td></tr></tbody></table>
+<p>Go over one and the query fails with an error (SQLSTATE 53400 for the resource limit). This is a serving engine, not a place for the monthly reconciliation query. Results can also lag the latest commits by a few seconds, because recently cached table metadata is reused. Fine for most app screens, not for one that must show a write made a second ago.</p>
+<h2>Connections are where pilots break</h2>
+<p>Lakehouse//RT accepts only the Statement Execution API. The legacy Thrift protocol fails with SQLSTATE KP001. The Simba Spark ODBC and Databricks ODBC drivers aren't supported.</p>
+<p>The minimum driver versions with built-in support are Python connector 4.9.0 (with the kernel extra), Node.js 3.0.0, Go 1.19.0, JDBC 3.4.5 and OSS ODBC 0.8.0, which is itself Beta. Older versions need a setting such as use_kernel=True or UseThriftClient=0. OAuth is recommended: personal access tokens still work, with higher latency. Power BI connects through the ADBC driver, and the Excel add-in supports imports only.</p>
+<h2>What it reads, and what it won't</h2>
+<p>Supported tables: managed Delta and Iceberg tables, materialized views, streaming tables, metric views, system tables, and Lakebase tables in a registered catalog (Beta).</p>
+<p>Not supported: external tables, Hive metastore tables, Unity Catalog default-storage tables, foreign and federated tables (except Lakebase catalogs), Delta Sharing tables, temporary tables and file-based tables such as CSV or Parquet. Genie, Jobs tasks and compliance security profiles are also out. SQL is read-only and ANSI mode only, so no writes, DDL, GRANT, scripting or OPTIMIZE and VACUUM.</p>
+<p>The Hive metastore line is the one I'd underline. When I led a migration of 500+ tables from Hive Metastore to Unity Catalog, the long tail was always the handful of tables nobody remembered owning. Anything still in the Hive metastore, or still external, can't be served here until it moves.</p>
+<p>Governance carries over. Row filters, column masks and ABAC policies apply on read, and table-level lineage is captured. Column-level lineage isn't.</p>
+<h2>My checklist before an app team depends on it</h2>
+<ol><li>Admin toggle on, region supported, and everyone agrees it is a preview: no hard latency promise to the business yet.</li><li>List every table the app reads. Each one must be a supported type. Move or rebuild the rest.</li><li>Check every client's driver version and confirm it uses the Statement Execution API, not Thrift. Switch tokens to OAuth.</li><li>Make queries selective. The docs recommend managed tables with predictive optimization and liquid clustering, filtering on clustering columns, selecting only the columns you need, and pre-aggregating heavy joins into materialized views.</li><li>Test with your own queries, then compare p50 and p90 latency against a serverless warehouse using system.query.history.</li><li>Start with the smallest query size that meets the target and tune the autoscaling maximum from queueing, not from guesses.</li><li>Track spend in the billable usage system table, where billing_origin_product is LAKEHOUSE_REAL_TIME. The docs page gives no prices, so read the Databricks pricing page before you size.</li><li>Agree the freshness rule with the app owner: a few seconds behind the latest commit.</li></ol>
+<h2>Where I'd use it</h2>
+<p>I'd pilot it for read-heavy screens over curated gold tables, such as an internal app that looks up one order at a time. I would not move anything that writes, runs longer than two minutes, or depends on Genie or job tasks. And while it carries the Public Preview label, I'd keep the existing serving path warm until the p90 numbers from step 5 hold up in your own workspace.</p>
+<h2>Sources</h2>
+<ul class="src"><li>Databricks docs, Lakehouse Real-Time: <a href="https://docs.databricks.com/aws/en/compute/sql-warehouse/real-time">https://docs.databricks.com/aws/en/compute/sql-warehouse/real-time</a></li><li>Databricks release notes, December 2026: <a href="https://docs.databricks.com/aws/en/release-notes/product/2026/december">https://docs.databricks.com/aws/en/release-notes/product/2026/december</a></li></ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>
