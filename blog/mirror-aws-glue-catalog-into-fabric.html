@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mirroring an AWS Glue catalog into Microsoft Fabric: four conditions before you stop copying Iceberg tables | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on mirroring an AWS Glue catalog into Fabric with OneLake Catalog Federation (GA): IAM setup, four limits and a checklist.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/mirror-aws-glue-catalog-into-fabric.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Mirroring an AWS Glue catalog into Microsoft Fabric: four conditions before you stop copying Iceberg tables">
+<meta property="og:description" content="Prabal Sharma on mirroring an AWS Glue catalog into Fabric with OneLake Catalog Federation (GA): IAM setup, four limits and a checklist.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/mirror-aws-glue-catalog-into-fabric.html">
+<meta property="article:published_time" content="2026-12-19">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Mirroring an AWS Glue catalog into Microsoft Fabric: four conditions before you stop copying Iceberg tables", "description": "Prabal Sharma on mirroring an AWS Glue catalog into Fabric with OneLake Catalog Federation (GA): IAM setup, four limits and a checklist.", "datePublished": "2026-12-19", "dateModified": "2026-12-19", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/mirror-aws-glue-catalog-into-fabric.html", "url": "https://prabalsharma25.github.io/blog/mirror-aws-glue-catalog-into-fabric.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Microsoft Fabric, OneLake, Catalog Federation, AWS Glue, Apache Iceberg, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Microsoft Fabric</div><h1>Mirroring an AWS Glue catalog into Microsoft Fabric: four conditions before you stop copying Iceberg tables</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 19 December 2026</p></header>
+<p>Most data estates I see are not on one cloud. Some tables live in Amazon S3, registered in the AWS Glue Data Catalog as Apache Iceberg tables, and the Fabric team still wants to report on them. The usual answer has been a pipeline that copies those tables into OneLake every night, and then a second job to check that the copy still matches.</p>
+<p>Catalog Federation in Microsoft OneLake changes that answer for Iceberg tables. Microsoft announced it as generally available on the Fabric Updates blog in mid-December 2026, and AWS Glue is one of the catalogs it can mirror. As of 19 December 2026, the Learn pages for the mirrored AWS Glue catalog carry no preview label.</p>
+<p>I led a Redshift to Microsoft Fabric migration as Tech Lead, and one lesson from it holds here too: not every AWS table needs to make the trip. Below is how the mirrored AWS Glue catalog works, the four conditions I would check before using it, and the one I would raise first in a design review.</p>
+<h2>What gets mirrored, and what doesn't move</h2>
+<p>You create a Mirrored AWS Glue catalog item in a Fabric workspace and connect it to the AWS Glue Iceberg REST catalog endpoint for your AWS account. Only the catalog structure is mirrored. The Learn page is explicit: there is no data movement or duplication, and the Iceberg table data stays in Amazon S3 and is read through shortcuts. OneLake converts the tables from Iceberg to Delta Lake for use in Fabric.</p>
+<p>Each item gets an autogenerated, read-only SQL analytics endpoint, so analysts can query the tables with T-SQL. Power BI can build Direct Lake reports on the item, and other Fabric workloads can query it too.</p>
+<p>You pick which Glue databases become schemas and can exclude individual tables. The option "Automatically sync future tables" is on by default for a new mirrored catalog, so new Iceberg tables in the selected databases appear without a manual refresh. Changes take time to arrive: the docs say propagation can take from a few seconds to several minutes.</p>
+<h2>Access runs on one IAM key</h2>
+<p>The connection authenticates with the access key ID and secret access key of an AWS IAM user. Fabric stores that credential with the connection and uses it for the first scan and for every metadata sync after it. The docs list the permissions it needs:</p>
+<table>
+<tr><th>Service</th><th>Permissions</th></tr>
+<tr><td>AWS Glue</td><td>glue:GetCatalog, glue:GetDatabases, glue:GetDatabase, glue:GetTables, glue:GetTable</td></tr>
+<tr><td>Amazon S3</td><td>s3:GetObject, s3:GetBucketLocation, s3:ListBucket on the buckets that hold the Iceberg data</td></tr>
+</table>
+<p>If AWS Lake Formation governs the catalog, the same IAM identity needs the matching Lake Formation permissions, or those databases and tables simply do not show up when you select what to mirror.</p>
+<h2>The four conditions I'd check first</h2>
+<p>The limitations page is short, and every line on it matters for a production decision.</p>
+<ol>
+<li><strong>Iceberg only.</strong> Hive, CSV, JSON and plain Parquet tables cataloged in Glue are not mirrored. If you select one, you may see an error in the mirrored item. Many Glue catalogs mix formats, so count the Iceberg tables before you plan anything. The Iceberg to Delta conversion also carries its own limitations.</li>
+<li><strong>Public endpoints.</strong> The Glue Iceberg REST endpoint and the S3 locations that store the data must be reachable over the public internet. Source firewall rules and other source-network restrictions are not supported. On the Fabric side, mirrored catalogs do support workspace outbound access protection.</li>
+<li><strong>500 tables, read-only.</strong> You can mirror up to 500 tables at once, and that limit counts tables added by automatic sync as well as those you select. The data is read-only in Fabric; nothing writes back to the Glue tables.</li>
+<li><strong>Lake Formation filters don't travel.</strong> Column-level, row-level and cell-level filters defined in AWS Lake Formation are not enforced on the mirrored item. Microsoft's guidance is to grant access through OneLake security and to review the mirrored item as its own access surface.</li>
+</ol>
+<p>Number four is the one I would raise in the design review. A table that is filtered in AWS can be fully readable in Fabric if nobody sets the rules again. Treat the mirrored item like a new copy of the data from a security point of view, even though no bytes were copied.</p>
+<h2>One operational note: key rotation</h2>
+<p>Mirroring uses the IAM credential you supplied when you created the connection. If you rotate, disable or delete that access key, or revoke its Glue or S3 permissions, metadata sync stops until you update the connection with a valid credential. Put that key on the same rotation calendar as your other secrets, and give the person who updates the Fabric connection a slot in the rotation runbook.</p>
+<h2>When I'd use it, and when I'd keep copying</h2>
+<p>I'd use the mirrored catalog when the AWS side already keeps clean Iceberg tables, the reports are read-only, the endpoints can be public, and the team is willing to rebuild the access rules in OneLake security. It removes a nightly copy and the reconciliation job that comes with it.</p>
+<p>I'd keep a copy pipeline when the source tables are not Iceberg, when the network has to stay private on the AWS side, when more than 500 tables are in scope, or when Lake Formation row and column filters are the main control and nobody owns their Fabric equivalent yet.</p>
+<h2>A short checklist</h2>
+<ol>
+<li>List the Glue tables in scope and confirm each one is Iceberg.</li>
+<li>Confirm the Glue endpoint and S3 buckets can be reached over the public internet under your security policy.</li>
+<li>Create a least-privilege IAM user with only the Glue and S3 read actions above, and keep the policy in Git.</li>
+<li>Map every Lake Formation filter on those tables to a OneLake security role before anyone gets access.</li>
+<li>Agree a freshness expectation with report owners: seconds to minutes, not real time.</li>
+<li>Add the access key to your secret rotation schedule, with the Fabric connection update as a step.</li>
+</ol>
+<h2>Sources</h2>
+<ul class="src">
+<li>Microsoft Fabric Updates blog, Catalog Federation in Microsoft OneLake (Generally Available): <a href="https://community.fabric.microsoft.com/blog/fbc_fabricupdatesblogs/bring-your-catalog-not-your-data-how-we-designed-catalog-federation-in-microsoft/5464636">community.fabric.microsoft.com</a></li>
+<li>Microsoft Learn, Mirrored AWS Glue catalog: <a href="https://learn.microsoft.com/en-us/fabric/mirroring/catalog-mirroring/aws-glue">https://learn.microsoft.com/en-us/fabric/mirroring/catalog-mirroring/aws-glue</a></li>
+<li>Microsoft Learn, Limitations in Microsoft Fabric catalog mirroring for AWS Glue: <a href="https://learn.microsoft.com/en-us/fabric/mirroring/catalog-mirroring/aws-glue-limitations">https://learn.microsoft.com/en-us/fabric/mirroring/catalog-mirroring/aws-glue-limitations</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liquid clustering, partitioning or Z-order: choosing a table layout on Databricks | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Databricks table layout: when to partition (1 TB and 100 TB rules), why to retire Z-order and how liquid clustering keys work.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/liquid-clustering-partitioning-z-order.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Liquid clustering, partitioning or Z-order: choosing a table layout on Databricks">
+<meta property="og:description" content="Prabal Sharma on Databricks table layout: when to partition (1 TB and 100 TB rules), why to retire Z-order and how liquid clustering keys work.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/liquid-clustering-partitioning-z-order.html">
+<meta property="article:published_time" content="2026-12-19">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Liquid clustering, partitioning or Z-order: choosing a table layout on Databricks", "description": "Prabal Sharma on Databricks table layout: when to partition (1 TB and 100 TB rules), why to retire Z-order and how liquid clustering keys work.", "datePublished": "2026-12-19", "dateModified": "2026-12-19", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/liquid-clustering-partitioning-z-order.html", "url": "https://prabalsharma25.github.io/blog/liquid-clustering-partitioning-z-order.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Databricks, Delta Lake, liquid clustering, partitioning, Z-order, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks</div><h1>Liquid clustering, partitioning or Z-order: choosing a table layout on Databricks</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 19 December 2026</p></header>
+<p>Every new Delta table on Databricks raises the same question before the first row lands: how should the files be laid out? For years the answer was a <code>PARTITIONED BY</code> clause on a date column, plus a nightly <code>OPTIMIZE ... ZORDER BY</code> on whatever people filtered on. Databricks now recommends liquid clustering for all new tables, including streaming tables and materialized views. The older options still exist, so it is worth knowing where each one fits. Facts below were checked against the Databricks documentation as of 19 December 2026.</p>
+<h2>What each option does</h2>
+<p><strong>Partitioning</strong> splits a table by the values of one or more columns. The docs say it works well only for low or known-cardinality fields, such as dates or locations.</p>
+<p><strong>Z-ordering</strong> colocates related values in the same files so data skipping reads less. It runs as part of <code>OPTIMIZE</code>.</p>
+<p><strong>Liquid clustering</strong> organizes data by up to four clustering keys and replaces both. It is generally available for Delta Lake tables on Databricks Runtime 15.4 LTS and above. It is not compatible with partitioning or ZORDER on the same table, so the choice is one or the other.</p>
+<h2>The size rule most teams skip</h2>
+<p>The Databricks partitioning guidance gives plain thresholds:</p>
+<ul>
+<li>Less than 1 TB of data: don't partition.</li>
+<li>More than 1 TB to 100 TB: use liquid clustering instead of partitioning.</li>
+<li>100 TB or more: partitioning might improve performance.</li>
+</ul>
+<p>If you do partition, each partition should hold at least 1 GB of data. The docs add that most tables on Databricks with less than 100 TB of data don't need partitioning, and that an ineffective partitioning strategy might need a full rewrite of the data to fix. A table partitioned by day that receives a few hundred megabytes a day sits below that floor on every partition.</p>
+<p>There is also a default for tables with no layout at all: unpartitioned Delta tables automatically use ingestion time clustering. If you run a large number of <code>UPDATE</code> or <code>MERGE</code> statements, the docs suggest liquid clustering on a column that follows ingestion order, such as an event timestamp, to keep that benefit.</p>
+<h2>Why Z-order is the one to retire</h2>
+<p>Z-order still works, but the data skipping page lists limits that matter in production. Its effectiveness drops with each extra column. It is not idempotent. You must have statistics collected for the columns you Z-order on, and you cannot Z-order on fields used for partitioning.</p>
+<h2>Choosing clustering keys</h2>
+<p>Start from the columns most often used in filters. A few rules from the docs:</p>
+<ul>
+<li>Keys need statistics. By default statistics are collected on the first 32 columns. If your filter column sits further back, set <code>delta.dataSkippingStatsColumns</code> (Runtime 13.3 LTS and above) and recompute statistics with <code>ANALYZE TABLE ... COMPUTE DELTA STATISTICS</code> (Runtime 14.3 LTS and above).</li>
+<li>If two columns are highly correlated, include only one of them.</li>
+<li>For tables under 10 TB, the docs note that filtering with four keys performs worse than filtering with two. Fewer keys is often the better default.</li>
+</ul>
+<p>If you don't want to pick at all, automatic liquid clustering has been generally available since 12 June 2025 for Unity Catalog managed tables, and the clustering page says it requires predictive optimization.</p>
+<h2>When clustering actually happens</h2>
+<p>This is where most surprises come from. Clustering on write applies only when a write is larger than a size threshold, which the docs set by table type and table size, not by the number of keys. A pipeline that appends small batches every few minutes will mostly write files that are not yet clustered.</p>
+<p><code>OPTIMIZE</code> clusters those files incrementally. With predictive optimization it runs for you. Without it, Databricks recommends scheduling regular <code>OPTIMIZE</code> jobs, every one or two hours for tables with heavy writes. When you change keys, existing data keeps its old layout until you force reclustering with <code>OPTIMIZE FULL</code> on Runtime 16.0 and above.</p>
+<h2>Moving an existing partitioned table</h2>
+<p>On Runtime 18.1 and above, a partitioned Delta table can be converted in place with <code>ALTER TABLE ... REPLACE PARTITIONED BY WITH CLUSTER BY</code>, using your own keys or <code>AUTO</code> (Unity Catalog managed tables only). On Runtime 19 and above you can add <code>DRY RUN</code> to see the rewrite size without changing the table. Two cases are not supported: streaming tables and materialized views created in Lakeflow pipelines, and tables that use OpenSharing with partition filtering.</p>
+<p>One more check before you switch: tables with liquid clustering use Delta writer version 7 and reader version 3, and table protocol versions can't be downgraded. Confirm every reader of the table, including any outside Databricks, supports that.</p>
+<h2>A short checklist</h2>
+<ol>
+<li>New table under 1 TB? No partitions. Use automatic liquid clustering on a Unity Catalog managed table, or one or two filter columns as keys.</li>
+<li>Existing table partitioned by day with small partitions? Plan the move to liquid clustering, and run the dry run first on Runtime 19.</li>
+<li>Still running a nightly ZORDER? Replace it with liquid clustering and regular OPTIMIZE, or predictive optimization.</li>
+<li>Small, frequent appends? Confirm OPTIMIZE runs, or most files will never be clustered.</li>
+</ol>
+<p>With partitioning, layout was a one-time decision made the day the table was created. Liquid clustering turns it into a setting you can revisit when query patterns change, and that is the main reason I choose it.</p>
+<h2>Sources</h2>
+<ul class="src">
+<li>Databricks docs, Use liquid clustering for tables: <a href="https://docs.databricks.com/aws/en/delta/clustering">https://docs.databricks.com/aws/en/delta/clustering</a></li>
+<li>Databricks docs, When to partition tables on Databricks: <a href="https://docs.databricks.com/aws/en/tables/partitions">https://docs.databricks.com/aws/en/tables/partitions</a></li>
+<li>Databricks docs, Data skipping: <a href="https://docs.databricks.com/aws/en/delta/data-skipping">https://docs.databricks.com/aws/en/delta/data-skipping</a></li>
+<li>Databricks docs, Convert a partitioned table to liquid clustering: <a href="https://docs.databricks.com/aws/en/tables/convert-to-liquid-clustering">https://docs.databricks.com/aws/en/tables/convert-to-liquid-clustering</a></li>
+<li>Databricks release notes, June 2025 (automatic liquid clustering GA): <a href="https://docs.databricks.com/aws/en/release-notes/product/2025/june">https://docs.databricks.com/aws/en/release-notes/product/2025/june</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

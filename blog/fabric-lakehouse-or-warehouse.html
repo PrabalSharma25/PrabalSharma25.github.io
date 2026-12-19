@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lakehouse or Warehouse in Microsoft Fabric: a practical decision guide | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on choosing a Fabric Lakehouse or Warehouse: Spark vs T-SQL, multi-table transactions, the read-only SQL endpoint and using both.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/fabric-lakehouse-or-warehouse.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Lakehouse or Warehouse in Microsoft Fabric: a practical decision guide">
+<meta property="og:description" content="Prabal Sharma on choosing a Fabric Lakehouse or Warehouse: Spark vs T-SQL, multi-table transactions, the read-only SQL endpoint and using both.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/fabric-lakehouse-or-warehouse.html">
+<meta property="article:published_time" content="2026-12-19">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Lakehouse or Warehouse in Microsoft Fabric: a practical decision guide", "description": "Prabal Sharma on choosing a Fabric Lakehouse or Warehouse: Spark vs T-SQL, multi-table transactions, the read-only SQL endpoint and using both.", "datePublished": "2026-12-19", "dateModified": "2026-12-19", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/fabric-lakehouse-or-warehouse.html", "url": "https://prabalsharma25.github.io/blog/fabric-lakehouse-or-warehouse.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Microsoft Fabric, Lakehouse, Warehouse, SQL analytics endpoint, T-SQL, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Microsoft Fabric</div><h1>Lakehouse or Warehouse in Microsoft Fabric: a practical decision guide</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 19 December 2026</p></header>
+<p>Every new Fabric project hits the same fork in its first week: do we build on a Lakehouse or a Warehouse? Teams coming from a classic warehouse lean one way, Spark teams lean the other, and the debate can run for days. I led a Redshift to Microsoft Fabric migration as Tech Lead, and most of the time the answer comes down to three questions and one pattern. Everything below was checked against Microsoft's documentation as of 19 December 2026; none of the features discussed carries a preview label.</p>
+<h2>Start with what's the same</h2>
+<p>Microsoft's decision guide says both items store data in Delta Lake format in OneLake and share the same SQL engine. So you aren't choosing a storage format or locking data into a proprietary file. That takes a lot of heat out of the choice. You are picking how people will write data, not where it lives.</p>
+<h2>Question 1: how will your team write the data?</h2>
+<p>The guide's first split is the development approach. If your engineers write Apache Spark (Python, Scala, Spark SQL or R), use a Lakehouse. If they write T-SQL, use a Warehouse.</p>
+<p>This sounds obvious, but it matters more than any feature table. A Spark-first team pushed into stored procedures will route around them, and a T-SQL team handed notebooks will copy patterns they don't fully trust. Pick the store that matches the skills already on the team, then fill gaps with training.</p>
+<h2>Question 2: do you need multi-table transactions?</h2>
+<p>The guide's answer is direct: if yes, use a Warehouse. Fabric Data Warehouse supports ACID transactions with standard <code>BEGIN TRAN</code>, <code>COMMIT TRAN</code> and <code>ROLLBACK TRAN</code>. You can commit inserts to several tables, or to none of them if an error arises. Schema changes such as <code>CREATE TABLE</code> or adding a nullable column can sit in the same explicit transaction, and if any statement fails, all schema changes roll back.</p>
+<p>Details from the transactions page that every team should know before relying on this:</p>
+<ul>
+<li>The Warehouse enforces snapshot isolation on all transactions. If you change the isolation level in T-SQL, the change is ignored at query time.</li>
+<li>Locking is at table level, whether a query touches one row or many. When two transactions conflict on a table, the first to commit succeeds and the others are rolled back with an error. Build retries into your orchestration.</li>
+<li>Transactions can span warehouses in the same workspace, including reads from a Lakehouse's SQL analytics endpoint.</li>
+<li>Distributed transactions, save points, named transactions and marked transactions are not supported.</li>
+</ul>
+<h2>Question 3: what kind of data are you storing?</h2>
+<p>If you have unstructured and structured data, or you're not sure yet, the guide says use a Lakehouse. If it is structured data only, use a Warehouse. Raw JSON drops, images and files you will parse later belong in a Lakehouse. Clean, modelled tables are comfortable in either.</p>
+<h2>The SQL analytics endpoint is read-only</h2>
+<p>This one trips people up. Every Lakehouse comes with a system-generated SQL analytics endpoint, so analysts can query its Delta tables with T-SQL straight away. The guide describes its T-SQL support as full DQL, no DML, and limited DDL such as views and table-valued functions. You cannot <code>INSERT</code>, <code>UPDATE</code> or <code>DELETE</code> through it. Writes to Lakehouse tables go through Spark, pipelines or dataflows.</p>
+<p>If your reporting team expects to run T-SQL that changes data, they need a Warehouse.</p>
+<table>
+<tr><th></th><th>Lakehouse (with SQL analytics endpoint)</th><th>Warehouse</th></tr>
+<tr><td>Main language</td><td>Spark (Python, Scala, Spark SQL, R); T-SQL for reads</td><td>T-SQL</td></tr>
+<tr><td>T-SQL support</td><td>Full DQL, no DML, limited DDL (views, table-valued functions)</td><td>Full DQL, DML and DDL</td></tr>
+<tr><td>Multi-table transactions</td><td>Guide points to Warehouse</td><td>Yes, snapshot isolation, table-level locking</td></tr>
+<tr><td>Data</td><td>Structured and unstructured</td><td>Structured</td></tr>
+<tr><td>Storage</td><td>Delta Lake in OneLake</td><td>Delta Lake in OneLake</td></tr>
+</table>
+<h2>The pattern that uses both</h2>
+<p>Among the recommended uses for the Lakehouse SQL analytics endpoint, the guide lists the medallion architecture and "pairing with a warehouse for enterprise analytics". In practice that gives a clean split: Spark lands and cleans data in a Lakehouse for Bronze and Silver, and a Warehouse holds Gold, where T-SQL developers build the modelled tables that BI reads. Because a Warehouse in the same workspace can read the Lakehouse's SQL analytics endpoint, even inside a transaction, the hand-off between layers needs no extra copy.</p>
+<p>This isn't the right answer for every team. A small Spark team serving a few reports can stay all-Lakehouse. A SQL team with only structured sources can stay all-Warehouse. The split earns its keep when you have both skill sets and Gold tables that need transactional loads.</p>
+<h2>A short checklist before you decide</h2>
+<ol>
+<li>List who writes the data today, and in which language.</li>
+<li>Find every load that must update more than one table together.</li>
+<li>Check whether any sources are files you will parse later.</li>
+<li>Ask the reporting team whether they expect to write through SQL.</li>
+<li>If you choose the Warehouse, plan retries for table-level write conflicts.</li>
+</ol>
+<p>Answer those honestly and the choice usually makes itself.</p>
+<h2>Sources</h2>
+<ul class="src">
+<li>Microsoft Learn, Warehouse and Lakehouse decision guide: <a href="https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-lakehouse-warehouse">https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-lakehouse-warehouse</a></li>
+<li>Microsoft Learn, Transactions in Warehouse tables in Microsoft Fabric: <a href="https://learn.microsoft.com/en-us/fabric/data-warehouse/transactions">https://learn.microsoft.com/en-us/fabric/data-warehouse/transactions</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unity Catalog privileges in practice: why SELECT is never enough | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Unity Catalog privileges: USE CATALOG and USE SCHEMA, inheritance, ownership, MANAGE, BROWSE and an access-ticket checklist.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/unity-catalog-privileges.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Unity Catalog privileges in practice: why SELECT is never enough">
+<meta property="og:description" content="Prabal Sharma on Unity Catalog privileges: USE CATALOG and USE SCHEMA, inheritance, ownership, MANAGE, BROWSE and an access-ticket checklist.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/unity-catalog-privileges.html">
+<meta property="article:published_time" content="2026-12-19">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Unity Catalog privileges in practice: why SELECT is never enough", "description": "Prabal Sharma on Unity Catalog privileges: USE CATALOG and USE SCHEMA, inheritance, ownership, MANAGE, BROWSE and an access-ticket checklist.", "datePublished": "2026-12-19", "dateModified": "2026-12-19", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/unity-catalog-privileges.html", "url": "https://prabalsharma25.github.io/blog/unity-catalog-privileges.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Databricks, Unity Catalog, privileges, data governance, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks</div><h1>Unity Catalog privileges in practice: why SELECT is never enough</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 19 December 2026</p></header>
+<p>A table can carry a SELECT grant for the analytics group and an analyst in that group still gets a permission error. It is a common access ticket, and the fix is usually not on the table itself. Unity Catalog checks the whole path down to the table, so the useful habit is to read grants as a path, not as a single line. Facts below were checked against the Databricks documentation as of 19 December 2026.</p>
+<h2>Three grants, not one</h2>
+<p>The permissions model page says it plainly: having only the SELECT privilege on a table is not sufficient to read it. To read <code>sales.gold.orders</code>, a user needs USE CATALOG on <code>sales</code>, USE SCHEMA on <code>sales.gold</code> and SELECT on the table. The privileges reference adds that USE CATALOG and USE SCHEMA do not by themselves grant access to data. They open the doors on the way in.</p>
+<pre><code>GRANT USE CATALOG ON CATALOG sales TO `analysts`;
+GRANT USE SCHEMA  ON SCHEMA  sales.gold TO `analysts`;
+GRANT SELECT      ON TABLE   sales.gold.orders TO `analysts`;</code></pre>
+<p>One exception catches people the other way: all users have USE CATALOG on the <code>main</code> catalog by default, so a test in <code>main</code> can pass while the same grants fail in your real catalog.</p>
+<h2>Inheritance covers tables that don't exist yet</h2>
+<p>A privilege granted on a catalog or schema automatically applies to all current and future child objects. Grant SELECT on <code>sales.gold</code> and every table created in that schema next month is readable by the same group, with no extra step. That is the point of the model, and also its risk.</p>
+<p>My default is the schema, not the catalog. The Databricks best practices page describes the same pattern: a schema per team, with USE SCHEMA and CREATE TABLE granted only to that team, plus USE CATALOG on the parent catalog. Before a schema-level grant, look at what is already in the schema, because the grant reaches all of it. Metastore-level grants are different: they don't pass to child objects, with READ METADATA as the exception.</p>
+<h2>Ownership doesn't show up as a grant</h2>
+<p>The principal that creates an object becomes its initial owner, and the owner can manage it fully. Databricks doesn't explicitly grant ALL PRIVILEGES to owners, so it won't appear when you list permissions. Ownership doesn't inherit downward, but catalog and schema owners can manage all child objects inside them.</p>
+<p>Because the creator becomes the owner, production tables can end up owned by someone who has since left the team. The best practices page is direct: always assign ownership of production catalogs and schemas to groups, not individual users.</p>
+<h2>MANAGE and ALL PRIVILEGES: read the exclusions</h2>
+<p>MANAGE lets a principal grant and revoke privileges, transfer ownership, rename and drop an object without owning it, and unlike ownership it can be granted to several principals. It does not grant all privileges, but a user with MANAGE can grant themselves data access such as SELECT. Treat MANAGE as a route to the data when you review who holds it.</p>
+<p>ALL PRIVILEGES does not include EXTERNAL USE SCHEMA, EXTERNAL USE LOCATION, MANAGE or READ METADATA. If you are cleaning up access, check those four separately. One status note while you're here: the fine-grained INSERT, UPDATE and DELETE privileges are listed in the reference as currently in Beta.</p>
+<h2>Let people find data with BROWSE</h2>
+<p>BROWSE lets users discover objects, view their metadata and request access without USE CATALOG or USE SCHEMA, and without reading a row. For data objects it is granted at catalog level, and Databricks recommends granting it on catalogs to the <code>All account users</code> group. Discovery and access then become two separate decisions, which is usually what a governance team wants.</p>
+<h2>Production writes belong to service principals</h2>
+<p>The best practices page recommends using service principals to run jobs and reserving direct MODIFY access on production tables for service principals. People get read access through groups; jobs get write access through service principals. That split also makes an access review short: any human with MODIFY on a production table is a finding.</p>
+<h2>A checklist for the next access ticket</h2>
+<ol>
+<li>Does the user, or one of their groups, have USE CATALOG on the catalog?</li>
+<li>USE SCHEMA on the schema?</li>
+<li>SELECT on the table, the schema or the catalog?</li>
+<li>Is the grant on a group the user is actually in?</li>
+<li>Who owns the object, and is that owner a group?</li>
+<li>Who holds MANAGE on it, and should they be able to read the data?</li>
+</ol>
+<h2>Why I care about this</h2>
+<p>On the Hive Metastore to Unity Catalog migration I worked on (500+ tables, 6 TB+, 100% data accuracy in two months), every table needed an access answer under this model. Getting the data across is measurable. Getting the grants right decides whether people can use it on day one.</p>
+<h2>Sources</h2>
+<ul class="src">
+<li>Databricks docs, Unity Catalog permissions model concepts: <a href="https://docs.databricks.com/aws/en/data-governance/unity-catalog/access-control/permissions-concepts">https://docs.databricks.com/aws/en/data-governance/unity-catalog/access-control/permissions-concepts</a></li>
+<li>Databricks docs, Unity Catalog privileges reference: <a href="https://docs.databricks.com/aws/en/data-governance/unity-catalog/access-control/privileges-reference">https://docs.databricks.com/aws/en/data-governance/unity-catalog/access-control/privileges-reference</a></li>
+<li>Databricks docs, Unity Catalog best practices: <a href="https://docs.databricks.com/aws/en/data-governance/unity-catalog/best-practices">https://docs.databricks.com/aws/en/data-governance/unity-catalog/best-practices</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>
