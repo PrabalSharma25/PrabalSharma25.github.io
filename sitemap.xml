@@ -2,11 +2,11 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://prabalsharma25.github.io/</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-21</lastmod>
   </url>
   <url>
     <loc>https://prabalsharma25.github.io/blog/</loc>
-    <lastmod>2026-12-19</lastmod>
+    <lastmod>2026-12-21</lastmod>
   </url>
   <url>
     <loc>https://prabalsharma25.github.io/blog/lakehouse-real-time-on-databricks.html</loc>
@@ -27,5 +27,21 @@
   <url>
     <loc>https://prabalsharma25.github.io/blog/unity-catalog-privileges.html</loc>
     <lastmod>2026-12-19</lastmod>
+  </url>
+  <url>
+    <loc>https://prabalsharma25.github.io/blog/delta-time-travel-is-not-a-backup.html</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://prabalsharma25.github.io/blog/databricks-compute-per-task.html</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://prabalsharma25.github.io/blog/fabric-cicd-release-paths.html</loc>
+    <lastmod>2026-12-21</lastmod>
+  </url>
+  <url>
+    <loc>https://prabalsharma25.github.io/blog/auto-loader-or-copy-into.html</loc>
+    <lastmod>2026-12-21</lastmod>
   </url>
 </urlset>
