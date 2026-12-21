@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Loader or COPY INTO: choosing file ingestion on Databricks | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Auto Loader vs COPY INTO: the thousands vs millions rule, file events, schema evolution, checkpoints and a go-live check.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/auto-loader-or-copy-into.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Auto Loader or COPY INTO: choosing file ingestion on Databricks">
+<meta property="og:description" content="Prabal Sharma on Auto Loader vs COPY INTO: the thousands vs millions rule, file events, schema evolution, checkpoints and a go-live check.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/auto-loader-or-copy-into.html">
+<meta property="article:published_time" content="2026-12-21">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Auto Loader or COPY INTO: choosing file ingestion on Databricks", "description": "Prabal Sharma on Auto Loader vs COPY INTO: the thousands vs millions rule, file events, schema evolution, checkpoints and a go-live check.", "datePublished": "2026-12-21", "dateModified": "2026-12-21", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/auto-loader-or-copy-into.html", "url": "https://prabalsharma25.github.io/blog/auto-loader-or-copy-into.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Databricks, Auto Loader, COPY INTO, file events, ingestion, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks</div><h1>Auto Loader or COPY INTO: choosing file ingestion on Databricks</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 21 December 2026</p></header>
+<p>Every lakehouse starts the same way: files land in a storage folder and something has to pick them up, once each, without a person watching. On Databricks there are two built-in ways to do that incrementally, Auto Loader and COPY INTO. Picking the wrong one rarely fails on day one. It fails months later, when the folder holds far more files than anyone planned for, or when a source team re-sends last Tuesday's extract. Facts below were checked against the Databricks documentation as of 21 December 2026.</p>
+<h2>What each one does</h2>
+<p><strong>Auto Loader</strong> is a Structured Streaming source called <code>cloudFiles</code>. It keeps the metadata of every file it discovers in a RocksDB key-value store in the checkpoint location, and the docs say that store ensures data is processed exactly once. It reads JSON, CSV, XML, Parquet, Avro, ORC, text and binary files, and scales to near real-time ingestion of millions of files per hour, or billions of files for a backfill.</p>
+<p><strong>COPY INTO</strong> is a SQL command that loads files into a Delta table. The docs describe it as retriable and idempotent: files already loaded are skipped on later runs, so you can schedule the same statement again and only new data comes in.</p>
+<h2>The rule in the docs</h2>
+<p>Databricks gives a plain threshold. If you will ingest files in the order of thousands over time, COPY INTO is fine. If you expect millions or more over time, use Auto Loader. Auto Loader also has better primitives for schema inference and evolution, which matters when the schema changes often. COPY INTO wins on one point: reloading a subset of re-uploaded files is easier to manage, and you can run COPY INTO on that subset while an Auto Loader stream keeps running.</p>
+<p>For SQL users, the COPY INTO page itself recommends streaming tables for a more scalable and robust ingestion experience, and streaming tables are how SQL users get Auto Loader.</p>
+<h2>How I decide</h2>
+<table>
+<thead><tr><th>Question</th><th>Leans COPY INTO</th><th>Leans Auto Loader</th></tr></thead>
+<tbody>
+<tr><td>Files over the pipeline's life</td><td>Thousands</td><td>Millions or more</td></tr>
+<tr><td>Schema changes</td><td>Rare</td><td>Frequent</td></tr>
+<tr><td>Reloading a few files</td><td>Common</td><td>Rare, and COPY INTO can cover it</td></tr>
+<tr><td>Who maintains it</td><td>SQL users with a small, steady feed</td><td>Pipeline code, or SQL through streaming tables</td></tr>
+</tbody></table>
+<h2>Running Auto Loader in production</h2>
+<ol>
+<li><strong>Switch file detection.</strong> Databricks recommends file notification mode using file events instead of directory listing for most workloads. File events need Databricks Runtime 14.3 LTS or above and an external location with file events, and they are not supported on Azure Blob Storage. They are enabled by default for all new external locations, and the docs carry no Preview label for them.</li>
+<li><strong>Know the file events limits.</strong> The file events cache holds metadata only for files modified in the last 7 days, and event throughput is limited to 2,000 files ingested per second.</li>
+<li><strong>Use Trigger.AvailableNow</strong> as a scheduled job when nobody needs low latency. It processes every file that arrived before the query started, and later files wait for the next run.</li>
+<li><strong>Know the batch size.</strong> By default a micro-batch takes up to 1,000 files. <code>cloudFiles.maxFilesPerTrigger</code> is a hard limit and <code>cloudFiles.maxBytesPerTrigger</code> a soft one.</li>
+<li><strong>Plan for schema changes.</strong> JSON, CSV and XML columns are inferred as strings unless you set <code>cloudFiles.inferColumnTypes</code>. In the default <code>addNewColumns</code> mode, a new column makes the stream fail with <code>UnknownFieldException</code>, and a restart continues with the new schema. Databricks recommends running these streams under Lakeflow Jobs so they restart automatically. Values that don't parse land in <code>_rescued_data</code>.</li>
+<li><strong>Protect the checkpoint.</strong> Keep it out of any cloud lifecycle policy. If a policy cleans checkpoint files, the stream state is corrupted and the stream has to start from scratch. Watch the backlog with <code>numFilesOutstanding</code>, and query <code>cloud_files_state</code> when you need to see which files were taken.</li>
+<li><strong>Set file age with care.</strong> <code>cloudFiles.maxFileAge</code> has a 14-day minimum, and the docs suggest a conservative value such as 90 days. With file events, don't set <code>cloudFiles.backfillInterval</code>: it is unsupported there, and Databricks backfills automatically about every 24 hours.</li>
+</ol>
+<p><code>cloudFiles.cleanSource</code> (Databricks Runtime 16.4 LTS and above) deletes or moves files in the source directory. Treat it as destructive: cross-bucket and cross-container moves are not supported, and for DELETE the docs recommend bucket versioning so deletes behave as soft deletes.</p>
+<h2>When COPY INTO is still the right call</h2>
+<p>I still reach for it for small reference feeds that grow by a few files a month, for one-off loads, and for re-running a handful of files a source team re-sent. It can also create an empty, schemaless placeholder table, which only COPY INTO can write to until data arrives: INSERT INTO and MERGE INTO are not supported on schemaless Delta tables. One detail to check first: if the workspace deletion vector setting is on and COPY INTO runs on a SQL warehouse or Runtime 14.0 and above, the target table gets deletion vectors, which block queries from Databricks Runtime 11.3 LTS and below.</p>
+<h2>A short go-live check</h2>
+<ul>
+<li>Expected file count written down, with the reason for the tool you chose</li>
+<li>File events enabled on the external location, or a note on why not</li>
+<li>Checkpoint path outside every lifecycle rule</li>
+<li>A job that restarts the stream after a schema change</li>
+<li>An alert on <code>numFilesOutstanding</code></li>
+</ul>
+<p>The metadata-driven ADF framework I built loads 300+ tables every 15 minutes, and the lesson from it carries over: write down how many files you expect before you pick the tool. If your landing folder doubled next quarter, which ingestion job would you rewrite first?</p>
+<h2>Sources</h2>
+<ul class="src">
+<li>Databricks docs, Ingest data from cloud object storage: <a href="https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/">https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/</a></li>
+<li>Databricks docs, What is Auto Loader?: <a href="https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/">https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/</a></li>
+<li>Databricks docs, Auto Loader file detection modes: <a href="https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/file-detection-modes">https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/file-detection-modes</a></li>
+<li>Databricks docs, Configure Auto Loader for production workloads: <a href="https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/production">https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/production</a></li>
+<li>Databricks docs, Schema inference and evolution in Auto Loader: <a href="https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/schema">https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/schema</a></li>
+<li>Databricks docs, Get started using COPY INTO: <a href="https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/copy-into/">https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/copy-into/</a></li>
+<li>Databricks docs, Manage external locations: <a href="https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/manage-external-locations">https://docs.databricks.com/aws/en/connect/unity-catalog/cloud-storage/manage-external-locations</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dev to prod in Microsoft Fabric: choosing a CI/CD release path | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Fabric CI/CD: branch per stage, release tags with fabric-cicd, deployment pipelines and rules, and what never moves: data.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/fabric-cicd-release-paths.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Dev to prod in Microsoft Fabric: choosing a CI/CD release path">
+<meta property="og:description" content="Prabal Sharma on Fabric CI/CD: branch per stage, release tags with fabric-cicd, deployment pipelines and rules, and what never moves: data.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/fabric-cicd-release-paths.html">
+<meta property="article:published_time" content="2026-12-21">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Dev to prod in Microsoft Fabric: choosing a CI/CD release path", "description": "Prabal Sharma on Fabric CI/CD: branch per stage, release tags with fabric-cicd, deployment pipelines and rules, and what never moves: data.", "datePublished": "2026-12-21", "dateModified": "2026-12-21", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/fabric-cicd-release-paths.html", "url": "https://prabalsharma25.github.io/blog/fabric-cicd-release-paths.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Microsoft Fabric, CI/CD, deployment pipelines, fabric-cicd, Git integration, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Microsoft Fabric</div><h1>Dev to prod in Microsoft Fabric: choosing a CI/CD release path</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 21 December 2026</p></header>
+<p>Most Fabric teams get the development half of CI/CD working quickly: connect the Dev workspace to Git, commit notebooks and pipelines, review pull requests. The arguments start one step later. How does the same code reach Test and Prod without someone clicking through three workspaces late at night? Facts below were checked against Microsoft Learn as of 21 December 2026.</p>
+<p>Microsoft's CI/CD guidance describes four release options. The development process is the same in all of them; what changes is the source of truth and how content moves between stages. I have used these patterns while moving 137 batch and 26 streaming DAGs from AWS Airflow to Fabric Airflow with GitHub CI/CD, so this is how I read them in practice.</p>
+<h2>The four release options</h2>
+<ol>
+<li><strong>A Git branch per stage.</strong> For teams that promote changes through a separate branch for each stage. The guidance is clear that the defining feature is the branch per stage, not the deployment tool. In my experience the cost is keeping several branches in sync.</li>
+<li><strong>One release version, deployed to Test and then Prod.</strong> For teams that deploy a shared release version rather than keep a branch per stage. Pushing a release tag on Main triggers a GitHub Actions workflow or Azure DevOps pipeline, which deploys the tagged version to Test, runs validation and waits for production approval before deploying the same tag and commit SHA to Prod.</li>
+<li><strong>Fabric deployment pipelines.</strong> Git is connected only to the Dev stage, and deployments go directly between the Dev, Test and Prod workspaces. The guidance notes that deployment pipelines have a linear structure and need extra permissions to create and manage, and that this option can suit teams with limited experience of DevOps tools. A pipeline can have from two to 10 stages. The new deployment pipeline interface is in preview.</li>
+<li><strong>The ISV pattern.</strong> For independent software vendors who manage many per-customer workspaces on top of Fabric.</li>
+</ol>
+<p>Option 2 comes with three rules worth pinning on the wall. Deploy to Prod the exact commit you tested in Test, even if Main moves on, and never move or reuse a release tag. If validation fails, fix it in Dev first, cherry-pick it into Main and cut a new tag. And record the tag and the resolved commit SHA for every deployment, because a Git tag alone doesn't record where a version was deployed.</p>
+<h2>Stage settings are where releases go wrong</h2>
+<p>Moving definitions is the easy part. The hard part is that the Prod notebook must point at the Prod lakehouse and the Prod connection, not the ones from Dev.</p>
+<p>With deployment pipelines, that is the job of deployment rules: data source rules, parameter rules and default lakehouse rules, which apply only to notebooks. A few limits matter in daily work. Rules can't be created in the development stage. They take effect only the next time you deploy to that stage. You must own an item to create a rule for it. And rules for a workspace are lost if you unassign and reassign it.</p>
+<p>With fabric-cicd, a <code>parameter.yml</code> file replaces values such as connection IDs and lakehouse IDs for each target environment. The guidance says plainly that Git integration alone doesn't provide this deployment-time substitution. Two more details from the same page: fabric-cicd doesn't support deployment plans, and its bulk import publish mode is experimental, behind feature flags.</p>
+<p>The variable library sits across all four options. It is a workspace item that holds variables with a value set per stage, and exactly one value set is active at a time. The overview page lists pipelines, lakehouse shortcuts, notebooks, Dataflow Gen2, Copy job, user data functions and Eventstream among the items that can consume it.</p>
+<h2>What Git and deployments never move: your data</h2>
+<p>This one surprises people on their first lakehouse release. The lakehouse docs state that only metadata is tracked: Git and deployment operations never overwrite data in tables or files, and tables and folders in the Files section aren't tracked or versioned.</p>
+<p>Deploy a lakehouse with no dependency mapping and Fabric creates a new, empty lakehouse with the same name in the target workspace, then remaps notebooks and Spark job definitions to it. OneLake shortcuts with internal targets are remapped across stages, but their target tables, folders and files aren't created for you. A Git update also overrides the state of shortcuts in the workspace, so review changes before you deploy. OneLake security data access role metadata in Git is in preview, and Microsoft Entra member IDs aren't tracked at all.</p>
+<p>So your release plan needs a separate step for data: who loads Test, from where, and with what masking.</p>
+<h2>How I choose</h2>
+<ul>
+<li>Small team, mostly Power BI and low-code items, little DevOps experience: deployment pipelines.</li>
+<li>Engineering-heavy team with notebooks, pipelines, per-environment parameters and Git as the single source of truth: option 2. This is my default.</li>
+<li>Strict review of each stage's definitions: option 1.</li>
+</ul>
+<p>You don't have to pick only one. The guidance says many organizations take a hybrid approach. A release-tag flow for engineering items next to deployment pipelines for reports is a mix I find easy to run.</p>
+<p>Before you pick a tool, answer one question as a team: which commit is running in Prod right now, and where is that written down? If nobody can answer in 30 seconds, start there.</p>
+<h2>Sources</h2>
+<ul class="src">
+<li>Microsoft Learn, Choose the best Fabric CI/CD workflow option: <a href="https://learn.microsoft.com/en-us/fabric/cicd/manage-deployment">https://learn.microsoft.com/en-us/fabric/cicd/manage-deployment</a></li>
+<li>Microsoft Learn, Introduction to deployment pipelines: <a href="https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/intro-to-deployment-pipelines">https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/intro-to-deployment-pipelines</a></li>
+<li>Microsoft Learn, Create deployment rules: <a href="https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/create-rules">https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/create-rules</a></li>
+<li>Microsoft Learn, Lakehouse Git integration and deployment pipelines: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-git-deployment-pipelines">https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-git-deployment-pipelines</a></li>
+<li>Microsoft Learn, Variable library overview: <a href="https://learn.microsoft.com/en-us/fabric/cicd/variable-library/variable-library-overview">https://learn.microsoft.com/en-us/fabric/cicd/variable-library/variable-library-overview</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

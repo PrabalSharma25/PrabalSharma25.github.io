@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delta time travel is not a backup: the two retention clocks on Databricks and Microsoft Fabric | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Delta time travel: log vs data file retention, VACUUM on Databricks and Fabric, RESTORE vs MERGE repairs and a checklist.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/delta-time-travel-is-not-a-backup.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Delta time travel is not a backup: the two retention clocks on Databricks and Microsoft Fabric">
+<meta property="og:description" content="Prabal Sharma on Delta time travel: log vs data file retention, VACUUM on Databricks and Fabric, RESTORE vs MERGE repairs and a checklist.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/delta-time-travel-is-not-a-backup.html">
+<meta property="article:published_time" content="2026-12-21">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Delta time travel is not a backup: the two retention clocks on Databricks and Microsoft Fabric", "description": "Prabal Sharma on Delta time travel: log vs data file retention, VACUUM on Databricks and Fabric, RESTORE vs MERGE repairs and a checklist.", "datePublished": "2026-12-21", "dateModified": "2026-12-21", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/delta-time-travel-is-not-a-backup.html", "url": "https://prabalsharma25.github.io/blog/delta-time-travel-is-not-a-backup.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Delta Lake, time travel, VACUUM, retention, Databricks, Microsoft Fabric, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks / Microsoft Fabric</div><h1>Delta time travel is not a backup: the two retention clocks on Databricks and Microsoft Fabric</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 21 December 2026</p></header>
+<p>Someone runs an UPDATE without a WHERE clause on a gold table on a Friday evening. On Monday the team says the obvious thing: "No problem, we'll time travel back." Sometimes that works. Sometimes the version they need is still listed in the table history and the query fails anyway, because the files behind it are gone. The difference comes down to two retention settings most teams have never looked at. Facts below were checked against the Databricks, Microsoft Fabric and Delta Lake documentation as of 21 December 2026.</p>
+<h2>Two clocks, not one</h2>
+<p>Every Delta table has two retention settings, and time travel needs both.</p>
+<table>
+<thead><tr><th>Setting</th><th>What it keeps</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td><code>delta.logRetentionDuration</code></td><td>The transaction log entries, which is the history you see in DESCRIBE HISTORY</td><td>30 days</td></tr>
+<tr><td><code>delta.deletedFileRetentionDuration</code></td><td>Data files that no current version references, until VACUUM removes them</td><td>7 days</td></tr>
+</tbody></table>
+<p>The Delta Lake docs give the same defaults for open-source Delta: log files are kept for 30 days, and VACUUM's default retention threshold for files is 7 days. Once VACUUM has run, the ability to time travel back to a version older than the retention period is lost. So the log can still describe a version for up to 30 days while the data files for it were removed after 7. The Databricks table history page says that once VACUUM or a manual delete has removed the files, you can't restore to a version that references them.</p>
+<p>That is why the Databricks docs advise using only the past 7 days for time travel unless you raise both settings, and why the same page says not to use table history as a long-term backup solution for data archival.</p>
+<h2>On Databricks, VACUUM probably runs without you</h2>
+<p>Many teams assume nothing removes old files because they never scheduled VACUUM. On Unity Catalog managed tables that assumption is usually wrong. The predictive optimization page says it is enabled by default and that it runs OPTIMIZE, VACUUM and ANALYZE on Unity Catalog managed tables. Its VACUUM window comes from <code>delta.deletedFileRetentionDuration</code>, default 7 days, and the page advises changing that property before you enable predictive optimization if you want a longer window.</p>
+<p>Databricks Runtime 18.0 and above adds a hard rule: time travel queries are blocked when they ask for a version older than <code>deletedFileRetentionDuration</code>. On those runtimes, <code>logRetentionDuration</code> must also be greater than or equal to <code>deletedFileRetentionDuration</code>.</p>
+<h2>On Fabric, the seven-day default holds too</h2>
+<p>In a Fabric lakehouse, VACUUM's default retention threshold is seven days. You can run it ad hoc from the lakehouse table Maintenance action, or on a schedule through notebooks, the REST API, or the Lakehouse Maintenance activity in pipelines, which is in Preview. The table maintenance page warns that a shorter retention interval reduces Delta time-travel history, and portal and API maintenance requests fail by default for intervals under seven days. You can turn that check off with <code>spark.databricks.delta.retentionDurationCheck.enabled</code> in the environment's Spark properties. I would leave it on.</p>
+<h2>Set the window on purpose</h2>
+<p>For tables where a bad write would hurt, I set the data file window to match the log window, so the history you can see is history you can actually read:</p>
+<pre><code>ALTER TABLE sales.gold.orders SET TBLPROPERTIES (
+  'delta.deletedFileRetentionDuration' = 'interval 30 days'
+);</code></pre>
+<p>The Databricks page warns that longer retention increases storage costs, so this is a choice per table, not a workspace default. Gold tables that feed finance reports get 30 days. A bronze landing table that you can reload from source does not need it.</p>
+<h2>Restoring is a write, so plan for downstream</h2>
+<p>When the version is still there, there are two ways back, and they behave differently.</p>
+<ul>
+<li><strong>RESTORE</strong> puts the whole table back to an earlier version. Databricks calls it a data-changing operation: the restore entries have <code>dataChange</code> set to true, so a streaming job reading the table can treat the restored files as new data and produce duplicates downstream.</li>
+<li><strong>MERGE from an older version</strong> repairs only the rows that went wrong. The table history page shows the pattern: merge the table with its own version from a day earlier and update the matched rows. The rest of the day's good writes stay in place.</li>
+</ul>
+<pre><code>MERGE INTO sales.gold.orders AS t
+USING sales.gold.orders TIMESTAMP AS OF date_sub(current_date(), 1) AS s
+ON t.order_id = s.order_id
+WHEN MATCHED THEN UPDATE SET *;</code></pre>
+<p>Before either, I list which streams and jobs read the table, because they are the ones that will see the repair as new data.</p>
+<h2>What time travel is not</h2>
+<p>Time travel protects you from a bad write in the last few days. It does not protect you from a dropped storage account, a mistake you notice in six weeks, or an audit that asks for last quarter's numbers. Those need a real copy kept somewhere else, under its own retention rules. When I built a data validation framework that cut QA time by 60%, the checks mattered because they caught bad loads within the run, well inside the window, not weeks later.</p>
+<h2>A checklist for your important tables</h2>
+<ol>
+<li>Run <code>SHOW TBLPROPERTIES</code> and write down both retention values.</li>
+<li>Find out what runs VACUUM: predictive optimization, a scheduled job, the Fabric Maintenance action or a pipeline activity.</li>
+<li>For tables you would need to repair, raise <code>deletedFileRetentionDuration</code> and accept the storage cost.</li>
+<li>Prefer MERGE from an older version for partial repairs, and list the streams that read the table before any RESTORE.</li>
+<li>Keep a real backup for anything you must recover beyond the retention window.</li>
+</ol>
+<p>Try this on one gold table today: pick a version from ten days ago and query it. If it fails, you have just learned your real recovery window.</p>
+<h2>Sources</h2>
+<ul class="src">
+<li>Databricks docs, Work with table history: <a href="https://docs.databricks.com/aws/en/delta/history">https://docs.databricks.com/aws/en/delta/history</a></li>
+<li>Databricks docs, Predictive optimization for Unity Catalog managed tables: <a href="https://docs.databricks.com/aws/en/optimizations/predictive-optimization">https://docs.databricks.com/aws/en/optimizations/predictive-optimization</a></li>
+<li>Microsoft Learn, Lakehouse table maintenance: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-table-maintenance">https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-table-maintenance</a></li>
+<li>Delta Lake docs, Table utility commands: <a href="https://docs.delta.io/latest/delta-utility.html">https://docs.delta.io/latest/delta-utility.html</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>
