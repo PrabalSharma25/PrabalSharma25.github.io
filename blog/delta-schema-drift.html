@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schema drift in Delta Lake: what happens when a source adds a column | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Delta schema drift: enforcement, mergeSchema and WITH SCHEMA EVOLUTION, column mapping, type widening and Auto Loader modes.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/delta-schema-drift.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Schema drift in Delta Lake: what happens when a source adds a column">
+<meta property="og:description" content="Prabal Sharma on Delta schema drift: enforcement, mergeSchema and WITH SCHEMA EVOLUTION, column mapping, type widening and Auto Loader modes.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/delta-schema-drift.html">
+<meta property="article:published_time" content="2026-12-22">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Schema drift in Delta Lake: what happens when a source adds a column", "description": "Prabal Sharma on Delta schema drift: enforcement, mergeSchema and WITH SCHEMA EVOLUTION, column mapping, type widening and Auto Loader modes.", "datePublished": "2026-12-22", "dateModified": "2026-12-22", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/delta-schema-drift.html", "url": "https://prabalsharma25.github.io/blog/delta-schema-drift.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Delta Lake, schema evolution, schema drift, Auto Loader, Databricks, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks</div><h1>Schema drift in Delta Lake: what happens when a source adds a column</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 22 December 2026</p></header>
+<p>A source team adds one column on a Tuesday and nobody tells the data team. What the pipeline does next depends on settings most teams never chose on purpose: the write fails, the column lands in the table, or it disappears without an error. On large migrations, such as a Hive Metastore to Unity Catalog move of 500+ tables, schema handling is one of the first decisions you make for every table. My advice: pick a schema drift policy per pipeline, write it down, and make the code match it. This is how the pieces work on Databricks and Delta Lake, checked against the official documentation as of 22 December 2026.</p>
+
+<h2>1. The default: Delta enforces the schema</h2>
+<p>Delta Lake checks every write against the table. The Delta Lake docs say every DataFrame column must already exist in the table and data types must match, and the Databricks docs add that each inserted column must exist in the target. A write with an unknown column fails with <code>UNRESOLVED_COLUMN.WITH_SUGGESTION</code>. Databricks does attempt a safe cast, so an integer going into a BIGINT column works.</p>
+<p>That failure is useful. A loud error on a new column beats a table that quietly drifts from its contract. If you don't yet know what a pipeline should do with new columns, leave enforcement on.</p>
+
+<h2>2. Opting in: schema evolution per write</h2>
+<p>When new columns should flow through, turn evolution on for that write, not for the whole session:</p>
+<ul>
+<li>DataFrame and streaming writes: <code>.option("mergeSchema", "true")</code>.</li>
+<li>MERGE: <code>MERGE WITH SCHEMA EVOLUTION</code> in SQL on Databricks Runtime 15.4 LTS and above, or <code>.withSchemaEvolution()</code> in Python and Scala on Runtime 16.0 and above.</li>
+<li>INSERT: <code>INSERT WITH SCHEMA EVOLUTION</code> on Databricks Runtime 18.1 and above. On 18.0 and below, use mergeSchema.</li>
+</ul>
+<p>There is also a session setting, <code>spark.databricks.delta.schema.autoMerge.enabled</code>. Databricks calls it legacy and doesn't recommend it for production, the Delta Lake docs warn it can lead to unintended schema changes across operations, and a per-write option overrides it anyway. I treat it as a code review flag.</p>
+<p>Two behaviours to know before you switch evolution on. With MERGE, source columns are added to the target, while target-only columns stay unchanged on <code>UPDATE SET *</code> and become NULL on <code>INSERT *</code>. And schema updates conflict with all concurrent writes and terminate any streams reading the table, so a new column means restarting the downstream streams.</p>
+
+<h2>3. Replacing the schema: overwriteSchema</h2>
+<p>By default an overwrite replaces the data, not the schema. Setting <code>overwriteSchema</code> to true with an overwrite and no replaceWhere replaces both the schema and the partitioning, and Databricks notes it can't be combined with dynamic partition overwrite. Keep it for deliberate rewrites, not as the routine fix for a failing job.</p>
+
+<h2>4. Renames, drops and type changes</h2>
+<p>Adding a column is easy. Renaming and dropping need column mapping (the <code>delta.columnMapping.mode</code> table property), which makes them metadata-only changes. Databricks recommends <code>id</code> mode for most cases, but id mode must be set when the table is created; an existing table can use <code>name</code> mode. Column mapping needs Delta reader version 2 and writer version 5, and reading such a table needs Databricks Runtime 10.4 LTS or above.</p>
+<p>Streaming reads care too. Renames and drops can break them, so set a <code>schemaTrackingLocation</code> inside the write target's checkpoint location, one per streaming source.</p>
+<p>For types there is type widening. Set <code>delta.enableTypeWidening</code> to true and you can widen INT to BIGINT, FLOAT to DOUBLE or a DECIMAL to greater precision and scale, among other changes. With schema evolution on the write and widening on the table, a wider source type widens the column automatically. The costs: enabling it upgrades the reader and writer protocols, only Databricks Runtime 15.4 LTS and above can read the table, Apache Iceberg doesn't support some of the changes, and setting the property back to false blocks future changes without undoing past ones.</p>
+
+<h2>5. Auto Loader: the default that drops columns silently</h2>
+<p>Check this one first in any pipeline review. Auto Loader's <code>cloudFiles.schemaEvolutionMode</code> decides what happens when a file brings a new column:</p>
+<ul>
+<li><code>addNewColumns</code>: the stream fails with UnknownFieldException after adding the column, and picks it up on restart. Default when you don't provide a schema.</li>
+<li><code>addNewColumnsWithTypeWidening</code>: the same, plus supported type widening. Public Preview on Databricks Runtime 16.4 and above.</li>
+<li><code>rescue</code>: the schema never evolves, the stream doesn't fail, and new columns go to the rescued data column.</li>
+<li><code>failOnNewColumns</code>: the stream fails and stays down until you update the schema or remove the file.</li>
+<li><code>none</code>: new columns are ignored and the stream keeps running. Default when you provide a schema.</li>
+</ul>
+<p>Read those defaults twice. The moment someone passes an explicit schema "to be safe", the mode becomes none, and a new column vanishes with no error unless <code>rescuedDataColumn</code> is set. If you want fixed types and still need to see drift, pass them as <code>cloudFiles.schemaHints</code> instead, which keeps addNewColumns available, or use rescue. Databricks recommends running Auto Loader streams in Lakeflow Jobs so the expected failure restarts on its own.</p>
+
+<h2>A policy that fits on one line</h2>
+<p>Give every ingested table one recorded choice: evolve, rescue or fail. Bronze tables from external sources usually suit rescue or addNewColumns, so nothing is lost. Silver and gold tables that feed reports usually stay on enforcement, with new columns added by an explicit ALTER TABLE after review. In a metadata-driven framework that choice becomes one more column in the control table instead of a code change. Source systems add columns all the time; a setting nobody picked still decides what happens to them, so pick it.</p>
+
+<h2>Sources</h2>
+<ul class="src">
+<li>Delta Lake docs, Table batch reads and writes: <a href="https://docs.delta.io/latest/delta-batch.html">https://docs.delta.io/latest/delta-batch.html</a></li>
+<li>Databricks docs, Update table schema: <a href="https://docs.databricks.com/aws/en/delta/update-schema">https://docs.databricks.com/aws/en/delta/update-schema</a></li>
+<li>Databricks docs, Schema enforcement: <a href="https://docs.databricks.com/aws/en/tables/schema-enforcement">https://docs.databricks.com/aws/en/tables/schema-enforcement</a></li>
+<li>Databricks docs, Column mapping: <a href="https://docs.databricks.com/aws/en/delta/column-mapping">https://docs.databricks.com/aws/en/delta/column-mapping</a></li>
+<li>Databricks docs, Type widening: <a href="https://docs.databricks.com/aws/en/delta/type-widening">https://docs.databricks.com/aws/en/delta/type-widening</a></li>
+<li>Databricks docs, Auto Loader schema inference and evolution: <a href="https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/schema">https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/schema</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabric was slow yesterday: seven checks in the Capacity Metrics app | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on the Fabric Capacity Metrics app: throttling stages, CU (s) vs duration, timepoints, 24-hour smoothing and failed runs.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/fabric-capacity-metrics-app-checks.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Fabric was slow yesterday: seven checks in the Capacity Metrics app">
+<meta property="og:description" content="Prabal Sharma on the Fabric Capacity Metrics app: throttling stages, CU (s) vs duration, timepoints, 24-hour smoothing and failed runs.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/fabric-capacity-metrics-app-checks.html">
+<meta property="article:published_time" content="2026-12-22">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Fabric was slow yesterday: seven checks in the Capacity Metrics app", "description": "Prabal Sharma on the Fabric Capacity Metrics app: throttling stages, CU (s) vs duration, timepoints, 24-hour smoothing and failed runs.", "datePublished": "2026-12-22", "dateModified": "2026-12-22", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/fabric-capacity-metrics-app-checks.html", "url": "https://prabalsharma25.github.io/blog/fabric-capacity-metrics-app-checks.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Microsoft Fabric, Capacity Metrics app, throttling, smoothing, capacity, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Microsoft Fabric</div><h1>Fabric was slow yesterday: seven checks in the Capacity Metrics app</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 22 December 2026</p></header>
+<p>"Fabric was slow yesterday" is one of the most common messages a capacity admin gets, and one of the least useful. Slow could mean throttled, rejected, a long-running notebook, or a report that was always slow. The Microsoft Fabric Capacity Metrics app can tell those apart, but only if you read it in the right order. These are the seven checks I go through before anyone talks about buying a bigger SKU. Facts below were checked against the Microsoft Learn pages for the app and the Fabric throttling policy as of 22 December 2026.</p>
+<p>One prerequisite: you must be a capacity admin to install and view the app, so make sure the person investigating has that role before the incident, not during it.</p>
+
+<h2>1. Pick the day, then zoom in</h2>
+<p>The Compute page covers the last 14 days. With no filters applied, the utilization chart shows the peak timepoint every six minutes. Once you filter, for example by selecting a date on the ribbon chart's axis, the visuals show every 30-second timepoint. Start wide to find the day and the hour, then filter to see the real shape of the spike. A six-minute peak can hide whether you had one sharp burst or a long plateau.</p>
+
+<h2>2. Over 100% is not the same as throttled</h2>
+<p>A spike above the line on the utilization chart is an overage, not proof that anyone was slowed down. The throttling policy page says utilization over 100% doesn't automatically mean throttling, and points you to the Throttling chart instead. Fabric gives you overage protection: jobs can use 10 minutes of future capacity without throttling.</p>
+
+<h2>3. Read the throttling tabs as a ladder</h2>
+<p>The Throttling visual has three tabs, each tied to a smoothing window. I read them as steps on a ladder:</p>
+<table>
+<thead><tr><th>Future usage</th><th>Stage</th><th>What users feel</th></tr></thead>
+<tbody>
+<tr><td>Up to 10 minutes</td><td>Overage protection</td><td>Nothing</td></tr>
+<tr><td>10 to 60 minutes</td><td>Interactive delay</td><td>Interactive jobs are delayed by 20 seconds at submission</td></tr>
+<tr><td>60 minutes to 24 hours</td><td>Interactive rejection</td><td>Interactive jobs are rejected</td></tr>
+<tr><td>Over 24 hours</td><td>Background rejection</td><td>All requests are rejected</td></tr>
+</tbody></table>
+<p>The Interactive delay tab tracks the 10-minute interactive percentage, Interactive rejection the 60-minute one, and Background rejection the 24-hour background percentage. If only the first tab went above 100%, "slow" probably meant 20-second waits on report queries. If the third tab did, scheduled refreshes and pipelines were failing too, and that is a different conversation.</p>
+
+<h2>4. Sort the item matrix by CU (s), not Duration</h2>
+<p>The matrix by item and operation shows Workspace, Item kind, Item name, CU (s), Duration (s), Users and Billing type by default. The compute page suggests sorting by CU (s) to find the items that used the most compute over the two weeks, and by Duration (s) to find the ones that ran longest. Those are different lists. The timepoint page is explicit that Duration has no impact on the throttling assessment. The notebook everyone complains about because it runs for an hour may barely register, while a short, heavy query run by many users is what pushed you over. You can also add the Overloaded minutes column to see which items were hit hardest by overload penalties.</p>
+
+<h2>5. Drill into the red timepoint</h2>
+<p>Select the timepoint you care about and use Explore to open the timepoint page. It ranks the interactive and background operations in that 30-second window by compute impact. For each operation you get Timepoint CU (s), Total CU (s), Throttling (s), the share of base capacity, and the smoothing start and end. Throttling (s) shows how many seconds of throttling an interactive operation received because the capacity was overloaded in the previous timepoint. This is where "slow" turns into a named item, user and operation ID.</p>
+
+<h2>6. Look at last night, not just this morning</h2>
+<p>Fabric smooths interactive operations over at least five minutes and up to 64 minutes, depending on how much they consume. Background operations are smoothed over 24 hours. The timepoint page spells out what that means: a background operation that completed the previous day can still contribute CU to a timepoint today. So when a 10 AM report is slow, the cause is often in the background table, with smoothing that started at 2 AM. Check the smoothing start column before you blame whatever was running at 10.</p>
+
+<h2>7. Count the failures and the retries</h2>
+<p>Two details make the numbers look worse than the story people tell. CU usage for failed operations counts when Fabric decides whether the capacity is overloaded, and canceled operations are reported as failed. A refresh that failed three times still spent the capacity three times. Refreshes also retry automatically after temporary errors, and those retries can show up under different activity IDs, so several rows may be one action. Before you ask a team to tune a job, check whether it is failing and retrying.</p>
+
+<h2>After the checks</h2>
+<p>Most "Fabric was slow" tickets I see end in one of three places: a background job that should move to a quieter hour, a heavy interactive item that needs tuning, or a capacity that is genuinely too small for its workload. The app tells you which one, and the order above keeps you from jumping to the expensive answer first. Moving workloads onto Fabric, as on a Redshift to Microsoft Fabric migration I led as Tech Lead, makes this question routine, so it is worth writing these steps into the team's runbook.</p>
+<p>Two more places to look when the story is still unclear: the Overages tab shows carryforward and burndown over time, and the System events table on the Compute page records the history of throttling events. If autoscale is on, the CU limit line rises when a CU is added for the next 24 hours, which explains a chart that suddenly has more headroom.</p>
+
+<h2>Sources</h2>
+<ul class="src">
+<li>Microsoft Learn, What is the Microsoft Fabric Capacity Metrics app?: <a href="https://learn.microsoft.com/fabric/enterprise/metrics-app">https://learn.microsoft.com/fabric/enterprise/metrics-app</a></li>
+<li>Microsoft Learn, Understand the metrics app compute page: <a href="https://learn.microsoft.com/fabric/enterprise/metrics-app-compute-page">https://learn.microsoft.com/fabric/enterprise/metrics-app-compute-page</a></li>
+<li>Microsoft Learn, Understand the metrics app timepoint page: <a href="https://learn.microsoft.com/en-gb/fabric/enterprise/metrics-app-timepoint-page">https://learn.microsoft.com/en-gb/fabric/enterprise/metrics-app-timepoint-page</a></li>
+<li>Microsoft Learn, The Fabric throttling policy: <a href="https://learn.microsoft.com/en-us/fabric/enterprise/throttling">https://learn.microsoft.com/en-us/fabric/enterprise/throttling</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

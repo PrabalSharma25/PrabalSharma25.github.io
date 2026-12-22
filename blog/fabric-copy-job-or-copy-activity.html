@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copy job or Copy activity in Microsoft Fabric: choosing the ingestion path | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Fabric ingestion: Mirroring, Copy job or pipeline Copy activity, watermark vs CDC, write modes, pricing meters and CDC limits.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/fabric-copy-job-or-copy-activity.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Copy job or Copy activity in Microsoft Fabric: choosing the ingestion path">
+<meta property="og:description" content="Prabal Sharma on Fabric ingestion: Mirroring, Copy job or pipeline Copy activity, watermark vs CDC, write modes, pricing meters and CDC limits.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/fabric-copy-job-or-copy-activity.html">
+<meta property="article:published_time" content="2026-12-22">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Copy job or Copy activity in Microsoft Fabric: choosing the ingestion path", "description": "Prabal Sharma on Fabric ingestion: Mirroring, Copy job or pipeline Copy activity, watermark vs CDC, write modes, pricing meters and CDC limits.", "datePublished": "2026-12-22", "dateModified": "2026-12-22", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/fabric-copy-job-or-copy-activity.html", "url": "https://prabalsharma25.github.io/blog/fabric-copy-job-or-copy-activity.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Microsoft Fabric, Copy job, Copy activity, Mirroring, CDC, Data Factory, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Microsoft Fabric</div><h1>Copy job or Copy activity in Microsoft Fabric: choosing the ingestion path</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 22 December 2026</p></header>
+<p>For new bronze ingestion in Microsoft Fabric I start with Copy job. I move to a pipeline Copy activity when the load needs parameters, metadata-driven control or dependencies on other tasks, and I use Mirroring when curated data only needs to land in OneLake for reporting. This article explains why, using Microsoft's own decision guide and the Copy job documentation, checked as of 22 December 2026.</p>
+
+<h2>Why the question keeps coming up</h2>
+<p>One of the patterns I have built most often is metadata-driven ingestion: an Azure Data Factory framework that loaded 300+ tables every 15 minutes with a 99%+ success rate. A framework like that needs a control table and watermark logic for every table. When teams bring that work into Fabric, the first question is whether to rebuild the same pipelines or hand the simple loads to Copy job.</p>
+
+<h2>What the decision guide recommends</h2>
+<p>The data movement decision guide on Microsoft Learn compares Mirroring, Copy job and the pipeline Copy activity. Its recommendations are short:</p>
+<ul>
+<li><strong>Gold data</strong> (reporting on processed data): use Mirroring. The guide says it is free, needs minimal setup and continuously replicates data into OneLake. Mirrored data lands in a read-only destination.</li>
+<li><strong>Bronze data</strong> (raw ingestion): start with Copy job.</li>
+<li><strong>Complex orchestration:</strong> pipelines, where Copy activities give object parameterization and metadata-driven ingestion. Otherwise, the guide says, the Copy job activity and the Copy activity are equivalent inside a pipeline.</li>
+</ul>
+<table>
+<thead><tr><th>Capability (from the guide)</th><th>Mirroring</th><th>Copy job</th><th>Copy activity</th></tr></thead>
+<tbody>
+<tr><td>Custom scheduling</td><td></td><td>Yes</td><td>Yes</td></tr>
+<tr><td>CDC-based continuous replication</td><td>Yes</td><td>Yes</td><td></td></tr>
+<tr><td>Native watermark-based incremental copy</td><td></td><td>Yes</td><td></td></tr>
+<tr><td>Copy using a user-defined query</td><td></td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Metadata-driven ELT for warehousing</td><td></td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Free of cost</td><td>Yes</td><td></td><td></td></tr>
+</tbody></table>
+<p>The row that matters most to me is watermark-based incremental copy: built into Copy job, not into the Copy activity. That is the plumbing I used to write by hand.</p>
+
+<h2>How Copy job handles incremental loads</h2>
+<p>Microsoft announced Copy job as generally available, and later announced incremental copy in Copy job as GA and fit for production. It finds new data in one of two ways:</p>
+<ul>
+<li><strong>Watermark:</strong> a ROWVERSION, datetime, date, integer, or string interpreted as datetime column. This picks up inserts and updates, not deletes. A query can cast a varchar column to an integer so it can act as the watermark.</li>
+<li><strong>CDC:</strong> when change data capture is enabled on the source and the connector supports it. Inserts, updates and deletes all flow through.</li>
+</ul>
+<p>The first run copies everything and later runs move only what changed. After a failure the job resumes from the end of the last successful run, and you can reset to a full copy for the whole job or a single table.</p>
+<p>One rule to know before you group tables: if a Copy job selects both CDC-enabled and non-CDC tables, it treats all of them as watermark-based. Keep CDC tables in their own job if you need deletes.</p>
+
+<h2>Choosing the write behaviour</h2>
+<ul>
+<li><strong>Append</strong> is the default and keeps full history.</li>
+<li><strong>Merge</strong> updates rows by key, using the primary key by default if one exists.</li>
+<li><strong>Overwrite</strong> replaces the data.</li>
+<li><strong>SCD Type 2</strong> keeps history. It is in Preview.</li>
+</ul>
+<p>Merge, overwrite and SCD Type 2 apply to supported databases. Storage destinations get new data as new files. For a lakehouse destination, look at audit columns and the "Enable CDF on destination" setting early. Auto-partitioning for faster loads is also available, labelled Preview.</p>
+
+<h2>The cost line people miss</h2>
+<p>The Copy job pricing page lists two meters. Full copy uses the Data movement meter at 1.5 CU hours. Incremental copy uses the Data movement - incremental copy meter at 3 CU hours, and the page says that rate applies to the initial full load in incremental mode as well as the later delta runs. So for a very large one-time backfill, compare a full copy followed by incremental runs against starting in incremental mode, and check your own volumes in the Capacity Metrics app.</p>
+
+<h2>When I still pick a pipeline Copy activity</h2>
+<p>When ingestion is driven from a control table, objects are parameterized, or the load must wait on other tasks and feed transformations, I keep the Copy activity in a pipeline. There is also a middle path: the Copy job activity is generally available in Data Factory pipelines (announced 24 November 2025), so a Copy job can run as a step next to notebooks, dataflows and conditions. You keep the managed incremental state and gain orchestration.</p>
+
+<h2>CDC limits to check before you promise deletes</h2>
+<ul>
+<li>Only net change capture is supported; full change capture is listed as coming later.</li>
+<li>Only the default capture instance works, not custom ones.</li>
+<li>Copy job can't automatically detect whether change data feed is enabled on a Fabric lakehouse source table.</li>
+<li>SCD Type 2 isn't supported for CDC replication from Oracle sources.</li>
+<li>Fabric Data Warehouse and SQL database in Fabric are not CDC sources, though both are supported as destinations.</li>
+</ul>
+
+<h2>My short checklist</h2>
+<ol>
+<li>Curated data, reporting only, supported source: Mirroring.</li>
+<li>Raw tables on a schedule with watermarks or CDC: Copy job, with CDC tables in their own job.</li>
+<li>Parameterized, control-table or dependency-heavy loads: a pipeline Copy activity, or a Copy job activity inside the pipeline.</li>
+<li>Big backfill: compare the full and incremental meters first.</li>
+</ol>
+
+<h2>Sources</h2>
+<ul class="src">
+<li>Microsoft Learn, Data movement strategy decision guide: <a href="https://learn.microsoft.com/fabric/data-factory/decision-guide-data-movement">https://learn.microsoft.com/fabric/data-factory/decision-guide-data-movement</a></li>
+<li>Microsoft Learn, What is Copy job: <a href="https://learn.microsoft.com/en-us/fabric/data-factory/what-is-copy-job">https://learn.microsoft.com/en-us/fabric/data-factory/what-is-copy-job</a></li>
+<li>Microsoft Learn, Change data capture in Copy job: <a href="https://learn.microsoft.com/en-us/fabric/data-factory/cdc-copy-job">https://learn.microsoft.com/en-us/fabric/data-factory/cdc-copy-job</a></li>
+<li>Microsoft Learn, Copy job pricing: <a href="https://learn.microsoft.com/en-us/fabric/data-factory/pricing-copy-job">https://learn.microsoft.com/en-us/fabric/data-factory/pricing-copy-job</a></li>
+<li>Microsoft Learn, Copy job activity: <a href="https://learn.microsoft.com/en-gb/fabric/data-factory/copy-job-activity">https://learn.microsoft.com/en-gb/fabric/data-factory/copy-job-activity</a></li>
+<li>Fabric Updates Blog, Copy job general availability: <a href="https://blog.fabric.microsoft.com/en/blog/simplify-your-data-ingestion-with-copy-job-general-availability-announcement">https://blog.fabric.microsoft.com/en/blog/simplify-your-data-ingestion-with-copy-job-general-availability-announcement</a></li>
+<li>Fabric Updates Blog, Incremental copy GA: <a href="https://blog.fabric.microsoft.com/en-us/blog/simplifying-data-ingestion-with-copy-job-incremental-copy-ga-lakehouse-upserts-and-new-connectors">https://blog.fabric.microsoft.com/en-us/blog/simplifying-data-ingestion-with-copy-job-incremental-copy-ga-lakehouse-upserts-and-new-connectors</a></li>
+<li>Fabric Community blog, Copy job activity in Data Factory pipeline (GA): <a href="https://community.fabric.microsoft.com/blog/fbc_fabricupdatesblogs/announcing-copy-job-activity-in-data-factory-pipeline-generally-available/5172435">https://community.fabric.microsoft.com/blog/fbc_fabricupdatesblogs/announcing-copy-job-activity-in-data-factory-pipeline-generally-available/5172435</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

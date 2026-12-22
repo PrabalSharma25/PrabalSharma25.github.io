@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deletion vectors in Delta Lake on Databricks and Microsoft Fabric: faster deletes, and the cleanup you still owe | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Delta deletion vectors: defaults on Databricks and Fabric, the protocol upgrade, which readers cope, and OPTIMIZE, REORG and VACUUM.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/delta-deletion-vectors.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Deletion vectors in Delta Lake on Databricks and Microsoft Fabric: faster deletes, and the cleanup you still owe">
+<meta property="og:description" content="Prabal Sharma on Delta deletion vectors: defaults on Databricks and Fabric, the protocol upgrade, which readers cope, and OPTIMIZE, REORG and VACUUM.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/delta-deletion-vectors.html">
+<meta property="article:published_time" content="2026-12-22">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Deletion vectors in Delta Lake on Databricks and Microsoft Fabric: faster deletes, and the cleanup you still owe", "description": "Prabal Sharma on Delta deletion vectors: defaults on Databricks and Fabric, the protocol upgrade, which readers cope, and OPTIMIZE, REORG and VACUUM.", "datePublished": "2026-12-22", "dateModified": "2026-12-22", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/delta-deletion-vectors.html", "url": "https://prabalsharma25.github.io/blog/delta-deletion-vectors.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Delta Lake, deletion vectors, Databricks, Microsoft Fabric, OPTIMIZE, REORG, VACUUM, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks / Microsoft Fabric</div><h1>Deletion vectors in Delta Lake on Databricks and Microsoft Fabric: faster deletes, and the cleanup you still owe</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 22 December 2026</p></header>
+<p>Delete one row from a classic Delta table and the engine rewrites the whole Parquet file that holds it. On a table that takes small MERGE batches every few minutes, that is a lot of rewritten data for very few changed rows. Deletion vectors fix the write side of that problem. They also add work on the read side and leave a cleanup job behind, and that second half is where teams get surprised. Facts below were checked against the Databricks, Microsoft Fabric and Delta Lake documentation as of 22 December 2026.</p>
+
+<h2>What a deletion vector does</h2>
+<p>With deletion vectors enabled, DELETE, UPDATE and MERGE can mark rows as removed in metadata instead of rewriting the file, and readers skip those rows at query time. The Fabric documentation states the trade-off plainly: writes are usually faster, reads carry minor overhead because the engine checks deletion vector metadata, and that overhead can grow if deletion vectors accumulate. Microsoft recommends them for tables with frequent small deletes, updates or merges, such as slowly changing dimensions and upsert pipelines.</p>
+
+<h2>Is it already on?</h2>
+<p>This differs by platform, so check before you assume.</p>
+<ul>
+<li><strong>Microsoft Fabric:</strong> enabled by default starting in Fabric Spark Runtime 2.0 (Delta 4.1).</li>
+<li><strong>Databricks:</strong> a workspace setting can enable them automatically on new tables when you use a SQL warehouse or Databricks Runtime 14.3 LTS and above, and the default varies by region. All Apache Iceberg v3 tables include them by default.</li>
+<li><strong>Open-source Delta Lake:</strong> the delta.io documentation still describes the feature as experimental support, with scans from 2.3.0, DELETE from 2.4.0, UPDATE from 3.0.0 and MERGE from 3.1.0.</li>
+</ul>
+<p>The property is the same everywhere:</p>
+<pre><code>ALTER TABLE sales.orders
+SET TBLPROPERTIES ('delta.enableDeletionVectors' = true);
+
+-- Fabric: default for every new table in this Spark session
+SET spark.databricks.delta.properties.defaults.enableDeletionVectors = TRUE;</code></pre>
+<p>On Databricks, which writes use them depends on compute. With Photon, MERGE, UPDATE and DELETE use them from Runtime 12.2 LTS. Without Photon, DELETE starts at 12.2 LTS, UPDATE at 14.1 and MERGE at 14.3 LTS. Materialized views and streaming tables can't switch deletion vectors on or off with ALTER; that needs CREATE.</p>
+
+<h2>The protocol upgrade is the real decision</h2>
+<p>Turning deletion vectors on upgrades the table protocol. Fabric documents the versions as Delta reader version 3 and writer version 7, and clients that don't support deletion vectors can't read the table correctly. On Databricks, reads need Runtime 12.2 LTS or above.</p>
+<p>In Fabric, the Delta Lake interoperability page lists who copes. The SQL analytics endpoint, Power BI Direct Lake semantic models, Dataflows Gen2, KQL databases, the Lakehouse explorer and Spark Runtimes 1.2, 1.3 and 2.0 support them. Spark Runtime 1.1, Python notebooks, Pipelines and Eventstreams do not. The Python notebook gap comes from the pinned <code>deltalake</code> library; the page suggests DuckDB's <code>delta_scan</code> as a read-only workaround for some tables, or a PySpark notebook.</p>
+<p>A migration held to 100% row-level accuracy, like the Redshift to Microsoft Fabric migration I led as Tech Lead, depends on knowing every consumer of every table. The same list belongs here. Confirm every reader of a shared table before you flip the property. If you get it wrong on Databricks, Runtime 16.4 LTS and above can drop the deletion vectors table feature again for compatibility with other clients.</p>
+
+<h2>The cleanup you still owe</h2>
+<p>Soft-deleted rows stay in the Parquet files until something rewrites them.</p>
+<table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>OPTIMIZE</code></td><td>Compacts files. In Fabric it automatically purges files where more than 5% of records are referenced by deletion vectors.</td></tr>
+<tr><td><code>REORG TABLE ... APPLY (PURGE)</code></td><td>Rewrites only the files that contain soft-deleted data. Use it when the rows must be physically gone, or to purge files below the 5% threshold.</td></tr>
+<tr><td>Auto compaction (Databricks)</td><td>Rewrites files as part of writes, which also applies deletion vectors.</td></tr>
+</tbody></table>
+<p>The Databricks page warns that compaction doesn't guarantee all deletion vector changes are applied. That matters for compliance, where the question is what physically sits in storage, not what a query returns. For a deletion request the documented order is: run <code>REORG TABLE ... APPLY (PURGE)</code>, then run <code>VACUUM</code> once the retention period has passed, because the old files remain until VACUUM removes them. The delta.io page adds that the purge creates a new table version, and its timestamp is the one to use for the VACUUM retention threshold.</p>
+<p>On large Databricks tables, set <code>spark.databricks.delta.reorg.purgeMode</code> to <code>rows</code> so the purge only touches files with soft-deleted rows. The default, <code>all</code>, scans every Parquet footer and can be slow.</p>
+
+<h2>Where I would turn them on</h2>
+<ol>
+<li>Tables with frequent small deletes, updates or merges: CDC targets and slowly changing dimensions.</li>
+<li>Only after every reader of the table is on the supported list.</li>
+<li>With maintenance already scheduled: regular OPTIMIZE, REORG with PURGE when you need explicit control, then VACUUM.</li>
+</ol>
+<p>For append-only fact tables there is little to gain. If your tables are written from Fabric Runtime 2.0, deletion vectors are already on, so the first job is to check which pipelines and Python notebooks still read those tables.</p>
+
+<h2>Sources</h2>
+<ul class="src">
+<li>Databricks docs, Deletion vectors: <a href="https://docs.databricks.com/aws/en/delta/deletion-vectors">https://docs.databricks.com/aws/en/delta/deletion-vectors</a></li>
+<li>Microsoft Learn, Delta Lake deletion vectors in Fabric: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/delta-lake-deletion-vectors">https://learn.microsoft.com/en-us/fabric/data-engineering/delta-lake-deletion-vectors</a></li>
+<li>Microsoft Learn, Delta Lake table format interoperability: <a href="https://learn.microsoft.com/en-gb/fabric/fundamentals/delta-lake-interoperability">https://learn.microsoft.com/en-gb/fabric/fundamentals/delta-lake-interoperability</a></li>
+<li>Delta Lake docs, Deletion vectors: <a href="https://docs.delta.io/latest/delta-deletion-vectors.html">https://docs.delta.io/latest/delta-deletion-vectors.html</a></li>
+</ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>
