@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idempotent pipelines on Databricks and Microsoft Fabric: safe re-runs with Delta Lake | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on re-run-safe Delta pipelines: REPLACE WHERE, REPLACE USING, MERGE dedup and txnAppId on Databricks and Fabric.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/idempotent-delta-pipelines.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Idempotent pipelines on Databricks and Microsoft Fabric: safe re-runs with Delta Lake">
+<meta property="og:description" content="Prabal Sharma on re-run-safe Delta pipelines: REPLACE WHERE, REPLACE USING, MERGE dedup and txnAppId on Databricks and Fabric.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/idempotent-delta-pipelines.html">
+<meta property="article:published_time" content="2026-12-23">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Idempotent pipelines on Databricks and Microsoft Fabric: safe re-runs with Delta Lake", "description": "Prabal Sharma on re-run-safe Delta pipelines: REPLACE WHERE, REPLACE USING, MERGE dedup and txnAppId on Databricks and Fabric.", "datePublished": "2026-12-23", "dateModified": "2026-12-23", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/idempotent-delta-pipelines.html", "url": "https://prabalsharma25.github.io/blog/idempotent-delta-pipelines.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Delta Lake, idempotent pipelines, REPLACE WHERE, MERGE, Databricks, Microsoft Fabric, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks / Microsoft Fabric</div><h1>Idempotent pipelines on Databricks and Microsoft Fabric: safe re-runs with Delta Lake</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 23 December 2026</p></header>
+<p>Every pipeline gets re-run. A cluster dies halfway through a write, someone clicks Repair on a failed job, a streaming query restarts after a deploy. The question is whether the second run leaves the table in the same state as one clean run, or whether you spend the morning deleting duplicates.</p>
+<p>When I built metadata-driven ingestion that loads 300+ tables every 15 minutes, retries stopped being an edge case. At that cadence re-runs are routine, so every write path has to be idempotent: running it twice gives the same result as running it once. Delta Lake gives you four tools for that, each for a different write pattern. Versions and defaults below are checked against the Databricks and Delta Lake documentation as of 23 December 2026.</p>
+<h2>1. Replace a slice with REPLACE WHERE</h2>
+<p>For daily or hourly batch loads, the simplest safe pattern is to overwrite exactly the slice you are loading. On Databricks, <code>REPLACE WHERE</code> does this atomically. It needs Databricks Runtime 12.2 LTS or above in SQL, and the <code>replaceWhere</code> writer option needs 9.1 LTS or above in Python and Scala.</p>
+<pre><code>INSERT INTO sales.orders
+REPLACE WHERE order_date = '2026-11-11'
+SELECT * FROM staging_orders_2026_11_11;</code></pre>
+<p>Run it twice and the second run replaces the same day with the same rows. A detail I like: by default the write fails if the source has rows outside the predicate, so a bad filter in staging can't quietly touch other days. One thing to know: if the source query comes back empty, REPLACE WHERE might still delete rows in the slice.</p>
+<h2>2. Replace by key with REPLACE USING and REPLACE ON</h2>
+<p>When the slice isn't a clean date range, <code>INSERT INTO ... REPLACE USING (cols)</code> replaces the target rows whose listed columns match the incoming rows. It needs Runtime 16.3 or above in SQL and 18.2 or above in Python and Scala (<code>replaceUsing</code>); the docs note that 16.3 to 17.1 use legacy partition-only behaviour, so test on the runtime you run. If the source is empty it deletes nothing, which is what you want when an upstream extract comes back empty.</p>
+<p><code>REPLACE ON</code> (SQL on 17.1 and above, Python and Scala on 18.2 and above) lets you write the match condition yourself, including NULL-safe matching with <code>&lt;=&gt;</code>. Databricks recommends REPLACE USING or REPLACE WHERE for most cases and REPLACE ON only for complex or NULL-safe conditions. The docs show no Preview or Beta label on either.</p>
+<p>The older route, dynamic partition overwrite (<code>partitionOverwriteMode = dynamic</code>), is now labelled Legacy and "not recommended for new workloads", with a warning that it may use stale data when partitioning changes.</p>
+<h2>3. Upsert with MERGE, after you deduplicate</h2>
+<p>For change data with inserts and updates, <code>MERGE INTO</code> is the natural fit, and <code>WHEN NOT MATCHED BY SOURCE</code> (Databricks SQL and Runtime 12.2 LTS and above) handles target rows that no longer exist in the source in the same statement.</p>
+<pre><code>MERGE INTO silver.customers t
+USING (SELECT * FROM bronze_customers_dedup) s
+ON t.customer_id = s.customer_id
+WHEN MATCHED THEN UPDATE SET *
+WHEN NOT MATCHED THEN INSERT *;</code></pre>
+<p>The docs say a merge can fail when several source rows match the same target row, because the update is ambiguous, and they recommend deduplicating the source first. On Runtime 16.0 and above the duplicate check looks at the WHEN MATCHED and ON conditions; on 15.4 LTS and below only at ON. My own rule on top: a MERGE is only replay-safe if the update is a pure function of the source row. One that sets <code>updated_at = current_timestamp()</code> or increments a counter will drift every time a batch is applied twice.</p>
+<h2>4. Make streaming writes skip replays with txnAppId and txnVersion</h2>
+<p>Structured Streaming with <code>foreachBatch</code> is where duplicates most often sneak in. Delta Lake 2.0.0 and above has two writer options for this: <code>txnAppId</code>, a unique string you choose, and <code>txnVersion</code>, a number that only goes up. Delta uses the pair to detect and ignore a write it has already seen.</p>
+<pre><code>app_id = "orders_to_silver_v1"
+
+def write_batch(batch_df, batch_id):
+    (batch_df.write.format("delta")
+        .option("txnAppId", app_id)
+        .option("txnVersion", batch_id)
+        .mode("append")
+        .saveAsTable("silver.orders"))
+
+stream_df.writeStream.foreachBatch(write_batch) \
+    .option("checkpointLocation", ckpt_path).start()</code></pre>
+<p>The catch that bites people: if you delete the checkpoint and restart, batch IDs start again at 0. Keep the old <code>txnAppId</code> and Delta treats the new batches as already written and ignores them. New checkpoint, new app ID. The Delta docs add that the same options work for ordinary batch jobs too.</p>
+<h2>What this means on Microsoft Fabric</h2>
+<p>Microsoft Learn says a Fabric lakehouse uses Delta Lake as its default table format, and Fabric's Spark sets <code>spark.sql.sources.default</code> to delta. So the open Delta patterns, <code>txnAppId</code>, <code>txnVersion</code> and MERGE, carry over to Fabric notebooks and Spark job definitions. The runtime versions quoted for REPLACE USING and REPLACE ON are Databricks Runtime versions, so test that syntax on your Fabric Spark runtime before you build on it.</p>
+<h2>A short checklist before go-live</h2>
+<ul>
+<li>Every batch write overwrites a defined slice or key set, never a blind append.</li>
+<li>Empty-source behaviour is a decision: REPLACE USING deletes nothing, REPLACE WHERE might.</li>
+<li>Every MERGE source is deduplicated on the merge key, and the update has no time-based or counter columns that change on replay.</li>
+<li>Every <code>foreachBatch</code> write sets <code>txnAppId</code> and <code>txnVersion</code>, and the runbook says to change the app ID when the checkpoint is reset.</li>
+<li>Someone has run the job twice on the same input in a test environment and compared row counts and checksums.</li>
+</ul>
+<p>That last point is the one teams skip. A data validation framework I built was there to make that comparison routine, and it cut QA time by 60%. The cheapest idempotency test is still the oldest one: run it twice and diff the table.</p>
+<h2>Sources</h2>
+<ul class="src"><li>Databricks docs, Selectively overwrite data with Delta Lake: <a href="https://docs.databricks.com/aws/en/delta/selective-overwrite">https://docs.databricks.com/aws/en/delta/selective-overwrite</a></li><li>Databricks docs, Upsert into a Delta Lake table using merge: <a href="https://docs.databricks.com/aws/en/delta/merge">https://docs.databricks.com/aws/en/delta/merge</a></li><li>Delta Lake docs, Table streaming reads and writes: <a href="https://docs.delta.io/latest/delta-streaming.html">https://docs.delta.io/latest/delta-streaming.html</a></li><li>Microsoft Learn, Lakehouse and Delta Lake tables: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-and-delta-tables">https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-and-delta-tables</a></li></ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

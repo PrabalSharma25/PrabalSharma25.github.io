@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shortcut, mirror or copy: getting data into OneLake in Microsoft Fabric | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma compares OneLake shortcuts, Fabric mirroring and Copy job: cost, identity, deletes, Preview status and when to use each.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/onelake-shortcut-mirror-or-copy.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Shortcut, mirror or copy: getting data into OneLake in Microsoft Fabric">
+<meta property="og:description" content="Prabal Sharma compares OneLake shortcuts, Fabric mirroring and Copy job: cost, identity, deletes, Preview status and when to use each.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/onelake-shortcut-mirror-or-copy.html">
+<meta property="article:published_time" content="2026-12-23">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Shortcut, mirror or copy: getting data into OneLake in Microsoft Fabric", "description": "Prabal Sharma compares OneLake shortcuts, Fabric mirroring and Copy job: cost, identity, deletes, Preview status and when to use each.", "datePublished": "2026-12-23", "dateModified": "2026-12-23", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/onelake-shortcut-mirror-or-copy.html", "url": "https://prabalsharma25.github.io/blog/onelake-shortcut-mirror-or-copy.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Microsoft Fabric, OneLake, shortcuts, mirroring, Copy job, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Microsoft Fabric</div><h1>Shortcut, mirror or copy: getting data into OneLake in Microsoft Fabric</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 23 December 2026</p></header>
+<p>Every Fabric project answers one question before any modelling starts: how does the data get into OneLake? I was Tech Lead on a Redshift to Microsoft Fabric migration, and this choice shaped cost, security and support load more than most of the design work that came after it. Fabric gives you three main options. You can point at data where it already lives (a shortcut), replicate an operational database continuously (mirroring), or move data on your own terms (a Copy job, or a Copy activity in a pipeline). This is how I pick, checked against Microsoft Learn as of 23 December 2026.</p>
+<h2>1. Shortcuts: point at the data, don't move it</h2>
+<p>Microsoft Learn says shortcuts behave like symbolic links: an independent object from the target. They can point at other Fabric items (lakehouses, warehouses, KQL databases, mirrored databases, mirrored Azure Databricks catalogs, SQL databases, semantic models) or at external storage: ADLS Gen2, Azure Blob Storage, Amazon S3 and S3-compatible storage, Google Cloud Storage, Dataverse, Iceberg, and OneDrive and SharePoint. On-premises or network-restricted locations go through the on-premises data gateway. The shortcuts page carries no Preview label.</p>
+<p>Shortcuts are my first choice when the data is already Delta in a lake you trust: nothing to schedule, no second copy. Four details decide whether that holds up:</p>
+<ul>
+<li><strong>Tables folder rules.</strong> In <code>Tables</code>, shortcuts work only at the top level and point at a single table or a schema. A shortcut whose name contains a space isn't recognised as a Delta table.</li>
+<li><strong>Deletes reach the source.</strong> Deleting the shortcut leaves the target alone. Deleting a file or folder inside the shortcut deletes it in the target too, if you have permission to delete there. Give engineers read-only access on the source unless they need more.</li>
+<li><strong>Whose identity is used.</strong> OneLake authorises with the calling user's identity. The exception: semantic models using Direct Lake over SQL, or T-SQL in delegated identity mode, pass the item owner's identity instead. For per-user security, use Direct Lake over OneLake or T-SQL in user identity mode.</li>
+<li><strong>Caching and limits.</strong> Caching covers GCS, S3, S3-compatible and gateway shortcuts, with retention from 1 to 28 days; files over 1 GB aren't cached. Each item supports up to 100,000 shortcuts, a single path up to 10, and an item up to 100 unique external data source connections.</li>
+</ul>
+<h2>2. Mirroring: replicate operational databases</h2>
+<p>Mirroring brings a source into OneLake, and the overview page says changes can be published as fast as every 15 seconds, depending on region, change volume, network and gateway. It comes in three forms. Database mirroring replicates whole databases and tables. Metadata mirroring syncs only catalog, schema and table names and reads the data in place through shortcuts. Open mirroring lets your own application write change data in Delta format through public APIs.</p>
+<p>The cost model is why I look at mirroring first for operational sources. Background replication compute is free and doesn't consume capacity, and you get 1 TB of free mirroring storage for every capacity unit you buy. Querying the data with SQL, Power BI or Spark is charged at regular rates. Two catches: you pay for OneLake storage above the free amount and whenever the capacity is paused, and a paused capacity replicates nothing. If you pause capacity at night to save money, mirrored tables stop updating overnight.</p>
+<p>Check status per source. The overview page marks Google BigQuery mirroring as generally available, and Azure Database for MySQL, Dremio catalog and SharePoint List as Preview. Other sources carry no label on that page, so check the source's own page before you commit.</p>
+<h2>3. Copy job or pipeline Copy activity: you control the movement</h2>
+<p>When the source isn't mirrorable, or you need to shape data on the way in, Microsoft calls Copy job the go-to option for data movement without building a pipeline. It runs full or incremental copies. Incremental copy is watermark-based (ROWVERSION, date, datetime, integer or a string read as datetime) or CDC-based, and only CDC carries deletes. Writes default to append, with merge and overwrite for supported databases. SCD Type 2 and auto-partitioning are Preview, so keep them out of designs that need GA features. A failed run doesn't change the state: the next run resumes from the end of the last successful one.</p>
+<p>A Copy activity inside a pipeline is my pick when I need orchestration, transformation steps or metadata-driven loading with parameters. The trade-off is that the incremental state and retries are yours to manage. A control table for that state is the first thing I build, and it is what let a metadata-driven ADF design load 300+ tables every 15 minutes. I covered the Copy job versus Copy activity choice in more detail in <a href="/blog/fabric-copy-job-or-copy-activity.html">a separate article</a>.</p>
+<h2>How I choose</h2>
+<table><tr><th>Situation</th><th>First choice</th><th>Check before you commit</th></tr>
+<tr><td>Delta data already in ADLS, S3, GCS or another Fabric item</td><td>Shortcut</td><td>Delete permissions on the target, identity mode, Tables top-level rule</td></tr>
+<tr><td>Operational database needed near real time, little shaping</td><td>Mirroring</td><td>Source status, capacity pause schedule, free storage per CU</td></tr>
+<tr><td>Catalog that should stay in its source system</td><td>Metadata mirroring</td><td>Data is read through shortcuts, so the same identity rules apply</td></tr>
+<tr><td>No mirroring, and deletes needed from a CDC source</td><td>Copy job, CDC incremental</td><td>Connector supports CDC; merge key set</td></tr>
+<tr><td>Many sources from a control table, with transformations</td><td>Pipeline Copy activity</td><td>You own incremental state and retries</td></tr></table>
+<h2>Where these designs usually break</h2>
+<ol>
+<li>A clean-up script deletes files through a shortcut and removes them from the source lake.</li>
+<li>Capacity is paused to save cost and mirrored tables quietly fall behind.</li>
+<li>A watermark Copy job is chosen for a source with hard deletes, so deleted rows live on in the lakehouse.</li>
+<li>A Preview option (SCD Type 2 in Copy job, or a Preview mirroring source) lands in a production design without anyone flagging it.</li>
+</ol>
+<p>Most platforms end up using all three. The skill is matching each source to the right one and writing the reason down for the next engineer.</p>
+<h2>Sources</h2>
+<ul class="src"><li>Microsoft Learn, OneLake shortcuts: <a href="https://learn.microsoft.com/en-us/fabric/onelake/onelake-shortcuts">https://learn.microsoft.com/en-us/fabric/onelake/onelake-shortcuts</a></li><li>Microsoft Learn, Mirroring in Microsoft Fabric: <a href="https://learn.microsoft.com/en-us/fabric/mirroring/overview">https://learn.microsoft.com/en-us/fabric/mirroring/overview</a></li><li>Microsoft Learn, What is Copy job in Data Factory: <a href="https://learn.microsoft.com/en-us/fabric/data-factory/what-is-copy-job">https://learn.microsoft.com/en-us/fabric/data-factory/what-is-copy-job</a></li></ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

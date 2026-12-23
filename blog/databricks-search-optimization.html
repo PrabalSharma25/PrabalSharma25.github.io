@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search optimization on Databricks (GA): faster LIKE and contains filters on Unity Catalog tables | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Databricks search optimization (GA): SUBSTRING vs WORD, table requirements, cost, and the dynamic view warning.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/databricks-search-optimization.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Search optimization on Databricks (GA): faster LIKE and contains filters on Unity Catalog tables">
+<meta property="og:description" content="Prabal Sharma on Databricks search optimization (GA): SUBSTRING vs WORD, table requirements, cost, and the dynamic view warning.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/databricks-search-optimization.html">
+<meta property="article:published_time" content="2026-12-23">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Search optimization on Databricks (GA): faster LIKE and contains filters on Unity Catalog tables", "description": "Prabal Sharma on Databricks search optimization (GA): SUBSTRING vs WORD, table requirements, cost, and the dynamic view warning.", "datePublished": "2026-12-23", "dateModified": "2026-12-23", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/databricks-search-optimization.html", "url": "https://prabalsharma25.github.io/blog/databricks-search-optimization.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Databricks, search optimization, Unity Catalog, LIKE, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks</div><h1>Search optimization on Databricks (GA): faster LIKE and contains filters on Unity Catalog tables</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 23 December 2026</p></header>
+<p>Every platform team has one of these tables. Application logs, support tickets or free-text event payloads, a few hundred gigabytes and growing, and someone runs <code>WHERE message LIKE '%timeout%'</code> against it several times a day. Each query reads almost every file, because nothing in the table layout tells Spark which files can contain that word. On 17 December 2026 Databricks made search optimization generally available for exactly this case. This is what it does, what a table needs before you can turn it on, and the one security point in the docs I would read twice. Facts are from the Databricks documentation as of 23 December 2026.</p>
+<h2>Status and what it speeds up</h2>
+<p>The December 2026 release notes list search optimization as generally available on 17 December, for Unity Catalog managed tables on Databricks Runtime 19 and above. The same note deprecates <code>CREATE SEARCH INDEX</code> and the <code>search</code> and <code>isearch</code> functions, so new work should use the column-level syntax below.</p>
+<p>Search optimization speeds up selective word and substring lookups on text columns by skipping files that cannot match. The useful part for existing code: filters that already use <code>contains</code>, <code>LIKE</code> or <code>ILIKE</code> are accelerated without a rewrite. You enable it on a column and the same queries get faster once the background build finishes.</p>
+<h2>Turning it on</h2>
+<pre><code>ALTER TABLE ops.logs.app_events ALTER COLUMN message
+  ENABLE SEARCH OPTIMIZATION SUBSTRING;
+
+ALTER TABLE ops.logs.app_events ALTER COLUMN message
+  ENABLE SEARCH OPTIMIZATION WORD;</code></pre>
+<p>Each statement covers one column, and a column can have both modes. The statement returns immediately. Queries stay correct while the index builds in the background; they just are not accelerated yet. Running it again for the same column and mode does nothing.</p>
+<table><tr><th>Mode</th><th>Accelerates</th><th>Minimum literal</th></tr>
+<tr><td>SUBSTRING (default)</td><td><code>search_substring</code>, <code>contains</code>, <code>startswith</code>, <code>endswith</code>, <code>LIKE</code>, <code>ILIKE</code></td><td>5 characters, anywhere in the value</td></tr>
+<tr><td>WORD</td><td><code>search_word</code>: whole words and phrases split at Unicode word boundaries</td><td>3 characters per word</td></tr></table>
+<p>For <code>LIKE</code> and <code>ILIKE</code>, at least one literal part between the wildcards has to meet the minimum, and the pattern must be a constant. So <code>LIKE '%time%'</code> (4 characters) gets no help in SUBSTRING mode, while <code>LIKE '%timeout%'</code> does. <code>search_substring</code> and <code>search_word</code> are case-sensitive by default; pass <code>case => 'insensitive'</code> when you need otherwise.</p>
+<h2>What the table needs first</h2>
+<p>This is where most tables will fail the check. The docs list these requirements:</p>
+<ul>
+<li>A Unity Catalog managed Delta or managed Iceberg table. Not a streaming table, materialized view or shallow clone.</li>
+<li>Row tracking on (<code>delta.enableRowTracking = true</code>) and predictive optimization enabled.</li>
+<li>The table is partitioned, uses liquid clustering, or uses <code>CLUSTER BY AUTO</code>. If it is not partitioned or clustered by a DATE, TIMESTAMP or TIMESTAMP_NTZ column, it must be 1 TB or less.</li>
+<li>No row filters or column masks, including ones applied by ABAC policies.</li>
+<li>Fewer than 10 indexes in total, where each column and mode counts, as do vector and full-text indexes.</li>
+<li>Column type STRING (with UTF8_BINARY collation), VARIANT, STRUCT, ARRAY or MAP. For a struct field, give the path, such as <code>payload.error_text</code>.</li>
+</ul>
+<p>You also need <code>SELECT</code> and <code>MODIFY</code> on the table plus <code>USE SCHEMA</code> and <code>USE CATALOG</code>. If your log tables are still external tables in an old layout, the managed-table requirement makes this a migration decision as much as a tuning one. Moving 500+ tables from Hive Metastore to Unity Catalog taught me to check table type and layout early, before anyone promises a speed-up.</p>
+<h2>Maintenance, cost and the switch that stops it</h2>
+<p>Predictive optimization keeps the index current, covering new and deleted rows, as predictive optimization operations on serverless compute that are billed to your account. Data written recently may be uncovered for a while; it is scanned, so results stay correct.</p>
+<p>The warning in the docs: if predictive optimization is turned off on the table, schema, catalog or account, index maintenance stops silently and queries scan more over time. Disable search optimization on the columns first. To see what it costs, query <code>system.storage.predictive_optimization_operations_history</code> filtered by the index's catalog, schema and name with <code>usage_unit = 'ESTIMATED_DBU'</code>. That is compute only; storage shows as Size in <code>DESCRIBE INDEX</code>, which also reports Staleness Percentage (0 means up to date).</p>
+<h2>The security point: dynamic views</h2>
+<p>Many teams hide rows with a dynamic view that checks <code>current_user()</code> or <code>is_member()</code>. The docs state that such a view does not hide those rows from search optimization. A user who can query the view cannot see the hidden rows, but can use the query profile to tell whether they contain a search term. If rows must be hidden, use a row filter instead, which turns off acceleration on that table. For a log table with customer identifiers in it, that is a real decision, not a footnote.</p>
+<h2>What it won't accelerate</h2>
+<p>Tables shared through OpenSharing, time travel queries, change data feed reads and streaming source reads. Cloning does not copy the setting: a deep clone needs it enabled again, and shallow clones do not support it. A column with search optimization cannot be renamed until you disable it.</p>
+<h2>A short checklist</h2>
+<ol>
+<li>Confirm the table is UC managed, on Runtime 19+, with row tracking and predictive optimization on.</li>
+<li>Check the layout: partitioned or clustered, and the 1 TB rule if there is no date or timestamp key.</li>
+<li>Check for row filters, column masks and ABAC policies at table, schema and catalog level.</li>
+<li>Look at the real filters: are the literals at least 5 characters (SUBSTRING) or whole words (WORD)?</li>
+<li>Review any dynamic views over the table before enabling it.</li>
+<li>Enable, wait for <code>DESCRIBE INDEX</code> to show low staleness, then compare query times.</li>
+<li>Add the cost query to your weekly platform review.</li>
+</ol>
+<p>My take: this is the right tool for selective needle-in-a-haystack searches on large text columns, and the no-rewrite part makes it cheap to try. Run steps 1 to 3 first, because they decide whether you can use it at all.</p>
+<h2>Sources</h2>
+<ul class="src"><li>Databricks docs, Search optimization: <a href="https://docs.databricks.com/aws/en/optimizations/search-optimization">https://docs.databricks.com/aws/en/optimizations/search-optimization</a></li><li>Databricks release notes, December 2026: <a href="https://docs.databricks.com/aws/en/release-notes/product/2026/december">https://docs.databricks.com/aws/en/release-notes/product/2026/december</a></li></ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>
