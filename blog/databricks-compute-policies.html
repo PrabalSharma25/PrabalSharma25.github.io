@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Databricks compute policies: stop the wrong cluster before it starts | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Databricks compute policies: policy families, a jobs-only policy, enforcing existing compute and serverless usage policies.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/databricks-compute-policies.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Databricks compute policies: stop the wrong cluster before it starts">
+<meta property="og:description" content="Prabal Sharma on Databricks compute policies: policy families, a jobs-only policy, enforcing existing compute and serverless usage policies.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/databricks-compute-policies.html">
+<meta property="article:published_time" content="2026-12-24">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Databricks compute policies: stop the wrong cluster before it starts", "description": "Prabal Sharma on Databricks compute policies: policy families, a jobs-only policy, enforcing existing compute and serverless usage policies.", "datePublished": "2026-12-24", "dateModified": "2026-12-24", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/databricks-compute-policies.html", "url": "https://prabalsharma25.github.io/blog/databricks-compute-policies.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Databricks, compute policies, cluster policies, jobs compute, cost control, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Databricks</div><h1>Databricks compute policies: stop the wrong cluster before it starts</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 24 December 2026</p></header>
+<p>Picking the right compute for each Databricks task is half the job. The other half is making sure the next person who creates a job picks the same thing. Compute policies are how you write that choice down in a form the workspace enforces. Facts are from the Databricks documentation as of 24 December 2026, where these are now called classic compute policies.</p>
+<h2>What a compute policy does</h2>
+<p>A policy lets workspace admins limit a user's or group's compute creation based on rules. The docs list the uses: hold users to prescribed settings, limit how many clusters they create, simplify the create screen by fixing and hiding values, control cost with a per-cluster maximum, and enforce cluster-scoped library installs.</p>
+<p>Workspace admins have permissions on every policy; non-admins must be granted a policy to use it. A user who still has unrestricted cluster creation also gets the Unrestricted policy, so removing that permission is part of the rollout.</p>
+<h2>Start from a policy family, and check Personal Compute first</h2>
+<p>Databricks ships four default policies, which also serve as families for custom policies: Personal Compute, Shared Compute, Power User Compute and Job Compute, the general-purpose default for jobs. By default non-admins only have access to Personal Compute, and in the docs' words it "is available to all users in your workspace by default (unless disabled at the account level)". If your plan is "production runs only through governed policies", look at that one first.</p>
+<h2>A jobs-only policy, rule by rule</h2>
+<p>Each attribute in a policy definition takes one rule type: <code>fixed</code>, <code>forbidden</code>, <code>allowlist</code>, <code>blocklist</code>, <code>regex</code>, <code>range</code> or <code>unlimited</code>. A trimmed jobs-only definition looks like this:</p>
+<pre><code>{
+  "cluster_type":     { "type": "fixed",  "value": "job" },
+  "dbus_per_hour":    { "type": "range",  "maxValue": 100 },
+  "num_workers":      { "type": "range",  "minValue": 1 },
+  "spark_version":    { "type": "unlimited", "defaultValue": "auto:latest-lts" },
+  "custom_tags.team": { "type": "fixed",  "value": "product" }
+}</code></pre>
+<p><code>dbus_per_hour</code> is the cost ceiling per cluster, and only <code>range</code> rules with a <code>maxValue</code> (and no <code>minValue</code>) are supported on it. Fixing <code>cluster_type</code> to <code>job</code> keeps the policy out of the all-purpose create screen. Two details catch teams that create jobs through code:</p>
+<ul>
+<li>Default values don't apply to compute created with the Clusters API unless you add <code>apply_policy_default_values</code> set to <code>true</code>.</li>
+<li><code>auto:latest-lts</code> maps to the latest LTS Databricks Runtime. Check what it resolves to after each LTS release.</li>
+</ul>
+<h2>Rolling a policy out to jobs that already exist</h2>
+<p>Editing a policy doesn't change compute created earlier. You enforce compliance by hand or turn on automatic enforcement, and the December docs give you more control than before:</p>
+<ul>
+<li><strong>Manual enforcement.</strong> For all-purpose compute you choose between Enforce on next restart, the default, which leaves running work alone, and Restart and enforce. Jobs compute is always enforced immediately, without interrupting active runs.</li>
+<li><strong>Automatic enforcement is Beta.</strong> A workspace admin enables Cluster policy auto enforcement in Previews. It applies policy changes to existing all-purpose compute and to the saved settings of jobs that use the policy.</li>
+<li><strong>Bundles.</strong> If enforcement updates jobs managed by Declarative Automation Bundles, update the bundle source too, or the next deployment can fail.</li>
+<li><strong>Libraries.</strong> A policy can carry up to 500 libraries. With libraries on the policy, users can't install compute-scoped libraries themselves, and task dependency libraries are disabled for jobs compute that uses it.</li>
+<li><strong>Adding existing compute.</strong> You can only add a resource that is Running or Terminated and has no policy yet.</li>
+</ul>
+<h2>Serverless needs a different tool</h2>
+<p>These policies govern classic compute. For serverless there are two separate features. Serverless usage policies, in Public Preview, apply tags to serverless usage so it can be attributed in billing records and budgets; they don't tag classic compute, and existing notebooks, jobs and pipelines aren't assigned a policy automatically. Serverless compute policies, which limit configuration, are in Private Preview, managed through the REST API and currently support Lakebase only.</p>
+<h2>A short checklist</h2>
+<ol>
+<li>Decide whether Personal Compute should stay open to everyone.</li>
+<li>Build a jobs-only policy from the Job Compute family with <code>cluster_type</code> fixed, a <code>dbus_per_hour</code> ceiling and a fixed team tag.</li>
+<li>Set <code>apply_policy_default_values</code> wherever jobs are created through the API.</li>
+<li>Remove unrestricted cluster creation from groups that should only use policies.</li>
+<li>Enforce on next restart for all-purpose compute, update bundle sources, then try auto enforcement (Beta) in a non-production workspace.</li>
+<li>Assign serverless usage policies to existing serverless jobs by hand.</li>
+</ol>
+<p>On the SAS to Databricks migration I worked on, 350+ jobs moved to the platform, and at that scale the question I ask of any cost control is simple: does the platform enforce it, or does it depend on people remembering?</p>
+<p class="src">This article was first drafted on 12 December 2026 and re-checked against the sources below on 24 December 2026.</p>
+<h2>Sources</h2>
+<ul class="src"><li>Databricks docs, Create and manage classic compute policies: <a href="https://docs.databricks.com/aws/en/admin/clusters/policies">https://docs.databricks.com/aws/en/admin/clusters/policies</a></li><li>Databricks docs, Compute policy reference: <a href="https://docs.databricks.com/aws/en/admin/clusters/policy-definition">https://docs.databricks.com/aws/en/admin/clusters/policy-definition</a></li><li>Databricks docs, Default policies and policy families: <a href="https://docs.databricks.com/aws/en/admin/clusters/policy-families">https://docs.databricks.com/aws/en/admin/clusters/policy-families</a></li><li>Databricks docs, Attribute usage with serverless usage policies: <a href="https://docs.databricks.com/aws/en/admin/usage/budget-policies">https://docs.databricks.com/aws/en/admin/usage/budget-policies</a></li><li>Databricks docs, Manage serverless compute policies: <a href="https://docs.databricks.com/aws/en/admin/compute-policies/serverless">https://docs.databricks.com/aws/en/admin/compute-policies/serverless</a></li></ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

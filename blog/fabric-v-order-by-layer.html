@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V-Order in Microsoft Fabric is off by default: how to set it by layer | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Fabric V-Order: off in new workspaces, session vs table vs OPTIMIZE VORDER, Direct Lake guidance and a per-layer checklist.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/fabric-v-order-by-layer.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="V-Order in Microsoft Fabric is off by default: how to set it by layer">
+<meta property="og:description" content="Prabal Sharma on Fabric V-Order: off in new workspaces, session vs table vs OPTIMIZE VORDER, Direct Lake guidance and a per-layer checklist.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/fabric-v-order-by-layer.html">
+<meta property="article:published_time" content="2026-12-24">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "V-Order in Microsoft Fabric is off by default: how to set it by layer", "description": "Prabal Sharma on Fabric V-Order: off in new workspaces, session vs table vs OPTIMIZE VORDER, Direct Lake guidance and a per-layer checklist.", "datePublished": "2026-12-24", "dateModified": "2026-12-24", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/fabric-v-order-by-layer.html", "url": "https://prabalsharma25.github.io/blog/fabric-v-order-by-layer.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Microsoft Fabric, V-Order, Direct Lake, Delta Lake, lakehouse, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Microsoft Fabric</div><h1>V-Order in Microsoft Fabric is off by default: how to set it by layer</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 24 December 2026</p></header>
+<p>If you created a Microsoft Fabric workspace recently and never touched its Spark settings, your lakehouse tables are being written without V-Order. That is the documented default: Microsoft disabled V-Order for newly created workspaces to favour write-heavy data engineering. For a Bronze landing table that is the right call. For a Gold table behind a Direct Lake report it usually isn't. This article covers what V-Order does, the four places it can be switched on or off, and how I set it layer by layer. Facts are from Microsoft Learn as of 24 December 2026.</p>
+<h2>What V-Order buys you, and what it costs</h2>
+<p>V-Order is a write-time optimization for Parquet files. It reorganizes the row-group distribution, encoding and compression so reads are cheaper. The files stay standard open-source Parquet, and Delta features such as Z-Order, compaction, VACUUM and time travel keep working. Microsoft puts the write penalty at "often around 15% on average", while read gains depend on the workload.</p>
+<p>So the trade is plain: every write pays a little more so that later reads, above all Direct Lake reads, pay less. Whether that is a good trade depends on who reads the table.</p>
+<h2>The four switches, and which one wins</h2>
+<table><tr><th>Level</th><th>Setting</th><th>Default</th></tr>
+<tr><td>Session</td><td><code>spark.sql.parquet.vorder.default</code></td><td><code>false</code> in new workspaces</td></tr>
+<tr><td>Table</td><td><code>TBLPROPERTIES("delta.parquet.vorder.enabled")</code></td><td>Unset</td></tr>
+<tr><td>Write</td><td>DataFrame option <code>parquet.vorder.enabled</code></td><td>Unset</td></tr>
+<tr><td>Rewrite</td><td><code>OPTIMIZE ... VORDER</code></td><td>Only when you ask</td></tr></table>
+<p>Precedence trips people up. Session and write-level settings beat the table property, so a table set to <code>false</code> still gets V-Ordered files if the session says <code>true</code>. A table property set to <code>true</code> makes INSERT, UPDATE and MERGE apply V-Order at write time, but only for future writes: existing files keep their layout until something rewrites them.</p>
+<p>That rewrite is <code>OPTIMIZE</code>. Per the table compaction page, <code>OPTIMIZE table VORDER</code> forces V-Order on the rewritten files regardless of session or table settings. Plain <code>OPTIMIZE</code> inherits the table property if it is set, otherwise the session value. You can combine both: <code>OPTIMIZE dbo.sales ZORDER BY (customer_id) VORDER</code> runs bin compaction, then Z-Order, then V-Order.</p>
+<p>One migration note: on Fabric Runtime 1.3 and later, the old <code>spark.sql.parquet.vorder.enable</code> setting is removed. If it is still in notebooks you moved from an older runtime, delete it and use the settings above.</p>
+<h2>What Microsoft recommends per consumer</h2>
+<p>The cross-workload table maintenance guide is more specific than most blog advice I see, and it is worth reading closely:</p>
+<ul>
+<li><strong>Spark reading Spark-written tables:</strong> use the Runtime 2.0 defaults with auto compaction. V-Order is not part of that recommendation.</li>
+<li><strong>SQL analytics endpoint:</strong> use the same layout as for Spark, and don't enable V-Order solely for SQL analytics endpoint performance.</li>
+<li><strong>Power BI Direct Lake on Spark-written tables:</strong> use the Spark layout and additionally enable V-Order, or use the <code>readHeavyForPBI</code> resource profile.</li>
+<li><strong>Warehouse:</strong> V-Order is on by default and the guide says to keep it for read-oriented and mixed workloads. Disabling it is a warehouse-level, irreversible operation, so test the full read and write workload first.</li>
+<li><strong>Mirrored databases:</strong> Fabric manages a V-Ordered layout for you, and you can't configure V-Order on the mirrored destination.</li>
+</ul>
+<h2>Setting it by layer</h2>
+<p>The same guide maps this onto the medallion layers. Bronze prioritizes write throughput, with auto compaction, and it says to avoid Direct Lake models on raw Bronze tables. For Silver, enable V-Order on Spark-written tables only when Direct Lake is a primary consumer. Gold is the preferred layer for Direct Lake semantic models.</p>
+<p>In practice I put the decision on the table, not on whoever happens to run the notebook:</p>
+<pre><code>-- Gold table read by a Direct Lake model
+ALTER TABLE gold.fact_sales
+  SET TBLPROPERTIES ("delta.parquet.vorder.enabled" = "true");
+
+-- Rewrite the files that were written before the change
+OPTIMIZE gold.fact_sales VORDER;</code></pre>
+<p>Bronze and most Silver tables keep the workspace default. The table property travels with the table, so a scheduled job, an ad hoc fix and a backfill all write the same layout.</p>
+<h2>Resource profiles: read the properties, not the name</h2>
+<p>Resource profiles set a group of Spark properties for a workspace. On the resource profiles page, <code>readHeavyForPBI</code> sets <code>spark.sql.parquet.vorder.default</code> to <code>true</code> with a 1 GB optimize-write bin size, and <code>writeHeavy</code> sets it to <code>false</code>. The <code>readHeavyForSpark</code> auto-update profile lists optimize write and a 128 MB bin size but no V-Order setting, while the V-Order page says the read-heavy profiles enable V-Order. Until the two pages agree, I check what a session actually got:</p>
+<pre><code>%%sql
+SET spark.sql.parquet.vorder.default</code></pre>
+<p>Resource profiles also apply to new sessions only. Active sessions keep their settings until they restart.</p>
+<h2>A short checklist</h2>
+<ol>
+<li>Run <code>SET spark.sql.parquet.vorder.default</code> in each workspace and write down the answer.</li>
+<li>List the tables that a Direct Lake semantic model reads.</li>
+<li>Set <code>delta.parquet.vorder.enabled</code> to <code>true</code> on those tables, then run <code>OPTIMIZE ... VORDER</code> once.</li>
+<li>Leave Bronze on the default and keep auto compaction on.</li>
+<li>Remove <code>spark.sql.parquet.vorder.enable</code> from code moved from older runtimes.</li>
+<li>Don't disable V-Order on a Warehouse without testing the whole workload, because you can't turn it back on.</li>
+</ol>
+<p>My take: V-Order is a per-table decision about who reads the data. Leaving it to a workspace default means the newest workspaces quietly serve reports from tables that were never laid out for them.</p>
+<h2>Sources</h2>
+<ul class="src"><li>Microsoft Learn, Optimize Delta Lake tables with V-Order: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/delta-optimization-and-v-order">https://learn.microsoft.com/en-us/fabric/data-engineering/delta-optimization-and-v-order</a></li><li>Microsoft Learn, Cross-workload table maintenance and optimization: <a href="https://learn.microsoft.com/en-us/fabric/fundamentals/table-maintenance-optimization">https://learn.microsoft.com/en-us/fabric/fundamentals/table-maintenance-optimization</a></li><li>Microsoft Learn, Table compaction: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/table-compaction">https://learn.microsoft.com/en-us/fabric/data-engineering/table-compaction</a></li><li>Microsoft Learn, Configure resource profiles: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/configure-resource-profiles">https://learn.microsoft.com/en-us/fabric/data-engineering/configure-resource-profiles</a></li></ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

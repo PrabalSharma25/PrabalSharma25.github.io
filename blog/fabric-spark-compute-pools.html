@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starter pool, custom pool or high concurrency: choosing Spark compute in Microsoft Fabric | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on Fabric Spark compute: starter pools, custom pools, custom live pools (Preview), high concurrency billing and start times.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/fabric-spark-compute-pools.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Starter pool, custom pool or high concurrency: choosing Spark compute in Microsoft Fabric">
+<meta property="og:description" content="Prabal Sharma on Fabric Spark compute: starter pools, custom pools, custom live pools (Preview), high concurrency billing and start times.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/fabric-spark-compute-pools.html">
+<meta property="article:published_time" content="2026-12-24">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Starter pool, custom pool or high concurrency: choosing Spark compute in Microsoft Fabric", "description": "Prabal Sharma on Fabric Spark compute: starter pools, custom pools, custom live pools (Preview), high concurrency billing and start times.", "datePublished": "2026-12-24", "dateModified": "2026-12-24", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/fabric-spark-compute-pools.html", "url": "https://prabalsharma25.github.io/blog/fabric-spark-compute-pools.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Microsoft Fabric, Spark, starter pool, custom pool, high concurrency, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Microsoft Fabric</div><h1>Starter pool, custom pool or high concurrency: choosing Spark compute in Microsoft Fabric</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 24 December 2026</p></header>
+<p>Every Fabric notebook makes a compute decision before it runs a single cell, and most teams never make it on purpose. They accept the workspace default, then wonder why one notebook starts in seconds and the next waits minutes. There are three pool options and one sharing mode. This is how I pick between them, with facts from Microsoft Learn as of 24 December 2026.</p>
+<h2>How Spark compute maps to your capacity</h2>
+<p>One capacity unit equals two Spark vCores. An F64 gives 128 Spark vCores, and a 3x burst multiplier raises that to 384. Every pool you define has to fit inside that number: on an F64 that is 48 Medium nodes or 6 XX-Large nodes at most. Node sizes run from Small (4 vCores, 32 GB) through Medium (8, 64 GB), Large (16, 128 GB) and X-Large (32, 256 GB) to XX-Large (64, 512 GB). X-Large and XX-Large are only allowed on non-trial SKUs.</p>
+<h2>Option 1: starter pools</h2>
+<p>Starter pools are the default. They use Medium nodes only and start sessions typically in 5 to 10 seconds. Microsoft calls them a best-effort optimization built on pre-warmed capacity that isn't guaranteed for every run. If you pick another node size or customize compute, Fabric uses an on-demand start that can take 2 to 5 minutes, and custom libraries add 30 seconds to 5 minutes on top.</p>
+<p>Starter pools aren't supported in workspaces with Tenant Private Links or Managed VNets, so there every session is an on-demand start. The node ceiling follows the SKU: an F64 defaults to 10 nodes with a maximum of 16. I use them for exploration, ad hoc fixes and light scheduled notebooks.</p>
+<h2>Option 2: custom Spark pools</h2>
+<p>A custom pool lets you choose the node family, node size and autoscale range, up to 200 nodes. Two people have to agree: a capacity admin enables Customized workspace pools in the capacity's Spark Compute settings, then a workspace admin creates the pool.</p>
+<p>The trade-off is start time. The Spark compute and custom pool pages say custom pools take about three minutes to start because Spark must get the nodes from Azure, while the comparison table on the live pools page shows about 1 minute. Plan for the longer number until you have measured your own. Billing covers active compute, and the default session expiration for starter and custom pools is 20 minutes. Libraries come through an Environment: Quick mode publishes in about 5 seconds and installs at session start, Full mode takes 3 to 6 minutes to publish.</p>
+<p>I use custom pools when a job needs bigger nodes, fixed libraries, or a predictable ceiling on what it takes from the capacity.</p>
+<h2>Option 3: custom live pools (Preview)</h2>
+<p>Custom live pools were announced as a Preview on the Fabric Updates Blog. The Learn pages carry no status label, so I treat them as Preview until Microsoft says otherwise. A live pool keeps clusters from a custom pool warm during a schedule you set, with your Environment's libraries installed, and the overview now quotes session starts of about 5 seconds once hydration is complete. Learn suggests starting the schedule 60 to 90 minutes before you need warm sessions.</p>
+<ul>
+<li>Notebooks only: interactive, scheduled and pipeline-triggered. Spark job definitions aren't supported in the current release.</li>
+<li>Paid SKUs only, and you need an existing custom Spark pool. Full mode libraries give the fastest start.</li>
+<li>Billing runs while clusters are allocated, until the schedule ends or a cluster passes the idle threshold.</li>
+<li>When every warm cluster is busy, extra sessions fall back to on-demand provisioning, about 3 to 5 minutes or longer.</li>
+<li>Configuration is portal-only: no environment public APIs or CI/CD pipelines.</li>
+</ul>
+<h2>High concurrency: a sharing layer, not a pool</h2>
+<p>High concurrency mode lets several notebooks share one running Spark session, each with its own REPL core. The billing rule is what makes it worth a look: only the notebook or pipeline activity that starts the shared session is billed. Sessions share only within a single-user boundary, with the same default lakehouse and the same Spark compute settings.</p>
+<p>The default is five notebooks per shared session. The overview says you can raise it to as many as 50 by setting <code>spark.highConcurrency.max</code> in the Environment. The pipeline page still describes a maximum of 5 notebooks per session tag, and a new session is created for the rest, so test the setting on your own pipeline before you plan around a bigger number.</p>
+<h2>How I choose</h2>
+<ul>
+<li>Exploration and quick fixes: starter pool, with high concurrency so switching notebooks doesn't start a new session.</li>
+<li>Heavy batch, big joins, pinned libraries: a custom pool sized for the job, with an autoscale ceiling that leaves room for everyone else.</li>
+<li>A pipeline that fans out to many small notebooks: high concurrency with session tags, so one session is billed instead of many.</li>
+<li>Analysts who need instant sessions with team libraries in working hours: a custom live pool, piloted on a non-critical workspace while it is in Preview.</li>
+</ul>
+<p>Before your next go-live, answer three questions in writing: which pool is the workspace default, who is allowed to change it, and which pipelines run with a session tag.</p>
+<p class="src">This article was first drafted on 7 December 2026 and re-checked against the sources below on 24 December 2026.</p>
+<h2>Sources</h2>
+<ul class="src"><li>Microsoft Learn, Apache Spark compute in Fabric: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/spark-compute">https://learn.microsoft.com/en-us/fabric/data-engineering/spark-compute</a></li><li>Microsoft Learn, Configure starter pools: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/configure-starter-pools">https://learn.microsoft.com/en-us/fabric/data-engineering/configure-starter-pools</a></li><li>Microsoft Learn, Create custom Spark pools: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/create-custom-spark-pools">https://learn.microsoft.com/en-us/fabric/data-engineering/create-custom-spark-pools</a></li><li>Microsoft Learn, Custom live pools overview: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/custom-live-pools-overview">https://learn.microsoft.com/en-us/fabric/data-engineering/custom-live-pools-overview</a></li><li>Microsoft Learn, Configure custom live pools: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/custom-live-pools-configure">https://learn.microsoft.com/en-us/fabric/data-engineering/custom-live-pools-configure</a></li><li>Microsoft Learn, High concurrency mode overview: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/high-concurrency-overview">https://learn.microsoft.com/en-us/fabric/data-engineering/high-concurrency-overview</a></li><li>Microsoft Learn, High concurrency for notebooks in pipelines: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/configure-high-concurrency-session-notebooks-in-pipelines">https://learn.microsoft.com/en-us/fabric/data-engineering/configure-high-concurrency-session-notebooks-in-pipelines</a></li><li>Microsoft Learn, Billing and capacity management for Spark: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/billing-capacity-management-for-spark">https://learn.microsoft.com/en-us/fabric/data-engineering/billing-capacity-management-for-spark</a></li><li>Fabric Updates Blog, Custom Live Pools for Fabric Data Engineering (Preview): <a href="https://community.fabric.microsoft.com/t5/Fabric-Updates-Blog/Custom-Live-Pools-for-Fabric-Data-Engineering-Preview/ba-p/5187356">https://community.fabric.microsoft.com/t5/Fabric-Updates-Blog/Custom-Live-Pools-for-Fabric-Data-Engineering-Preview/ba-p/5187356</a></li></ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>

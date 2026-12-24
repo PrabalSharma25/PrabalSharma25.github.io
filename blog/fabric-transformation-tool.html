@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notebook, Dataflow Gen2 or T-SQL? Choosing the transformation tool in Microsoft Fabric | Prabal Sharma</title>
+<meta name="description" content="Prabal Sharma on choosing Dataflow Gen2, a Python or Spark notebook, or Warehouse T-SQL in Fabric: owners, size, Fast Copy and Delta limits.">
+<meta name="author" content="Prabal Sharma">
+<link rel="canonical" href="https://prabalsharma25.github.io/blog/fabric-transformation-tool.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Notebook, Dataflow Gen2 or T-SQL? Choosing the transformation tool in Microsoft Fabric">
+<meta property="og:description" content="Prabal Sharma on choosing Dataflow Gen2, a Python or Spark notebook, or Warehouse T-SQL in Fabric: owners, size, Fast Copy and Delta limits.">
+<meta property="og:url" content="https://prabalsharma25.github.io/blog/fabric-transformation-tool.html">
+<meta property="article:published_time" content="2026-12-24">
+<meta property="article:author" content="Prabal Sharma">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Notebook, Dataflow Gen2 or T-SQL? Choosing the transformation tool in Microsoft Fabric", "description": "Prabal Sharma on choosing Dataflow Gen2, a Python or Spark notebook, or Warehouse T-SQL in Fabric: owners, size, Fast Copy and Delta limits.", "datePublished": "2026-12-24", "dateModified": "2026-12-24", "mainEntityOfPage": "https://prabalsharma25.github.io/blog/fabric-transformation-tool.html", "url": "https://prabalsharma25.github.io/blog/fabric-transformation-tool.html", "author": {"@type": "Person", "name": "Prabal Sharma", "url": "https://prabalsharma25.github.io/", "jobTitle": "Senior Data Engineering Lead", "worksFor": {"@type": "Organization", "name": "Xebia"}, "sameAs": ["https://www.linkedin.com/in/sharmaprabal/", "https://github.com/PrabalSharma25", "https://community.fabric.microsoft.com/users/prabal_sharma/1703831"]}, "keywords": "Microsoft Fabric, Dataflow Gen2, notebook, Spark, Warehouse, T-SQL, Prabal Sharma"}</script>
+<style>
+:root{--ink:#14213d;--text:#2b2f38;--muted:#5d6472;--line:#e3e6ec;--bg:#fbfaf7;--card:#ffffff;--accent:#0b6e4f;--accent-soft:#e3f2ec}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--text);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--accent);text-decoration:none;overflow-wrap:anywhere}a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);z-index:10}
+nav .wrap{max-width:960px;display:flex;justify-content:space-between;align-items:center;height:60px}
+nav .brand{font-weight:700;color:var(--ink)}
+nav ul{display:flex;gap:22px;list-style:none;font-size:15px;margin:0;padding:0}nav ul a{color:var(--muted)}
+header{padding:56px 0 24px}
+.eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(30px,5vw,44px);color:var(--ink);line-height:1.1;margin:12px 0 14px}
+h2{font-family:Georgia,"Times New Roman",serif;color:var(--ink);font-size:26px;margin:40px 0 10px}
+.byline{color:var(--muted);font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:14px 0;background:var(--card)}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--accent-soft)}
+ol li{margin-bottom:8px}.src{font-size:15px;color:var(--muted)}
+.author{margin:48px 0;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:15px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+@media(max-width:600px){nav ul{gap:14px}}
+pre{background:#f1f1ec;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:14px;line-height:1.55}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}p code,li code{background:#f1f1ec;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><a class="brand" href="/">Prabal Sharma</a><ul><li><a href="/#about">About</a></li><li><a href="/blog/">Blog</a></li><li><a href="/#contact">Contact</a></li></ul></div></nav>
+<main><div class="wrap">
+<header><div class="eyebrow">Microsoft Fabric</div><h1>Notebook, Dataflow Gen2 or T-SQL? Choosing the transformation tool in Microsoft Fabric</h1>
+<p class="byline">By <a href="/" rel="author">Prabal Sharma</a>, Senior Data Engineering Lead at Xebia · 24 December 2026</p></header>
+<p>Most Fabric projects hit the same question early: where does the transformation logic live? Fabric gives you four reasonable answers: Dataflow Gen2, a Python notebook, a Spark notebook, and T-SQL in a Warehouse. On the Redshift to Microsoft Fabric migration I led as Tech Lead, this choice decided who could maintain the code later and how we proved the numbers matched. This is how I choose, using what Microsoft's documentation says about each option as of 24 December 2026.</p>
+<table><tr><th></th><th>Dataflow Gen2</th><th>Python notebook</th><th>Spark notebook</th><th>Warehouse T-SQL</th></tr>
+<tr><td>Who writes it</td><td>Power Query users (M, SQL), low code</td><td>Python developers</td><td>Spark developers</td><td>SQL developers</td></tr>
+<tr><td>Size</td><td>Low to high (decision guide)</td><td>Under about 1 GB compressed</td><td>About 1 GB and up</td><td>Tables and files in the workspace</td></tr>
+<tr><td>Watch for</td><td>Fast Copy transform and destination limits</td><td>No V-Order, no deletion vector writes, manual maintenance</td><td>Session start and pool sizing</td><td>Dropping a table affects the semantic model</td></tr></table>
+<h2>Start with who will maintain it</h2>
+<p>Microsoft's decision guide for Copy activity, Copy job, Dataflow Gen2 and Spark lists data volume as "low to high" for Dataflow Gen2 and for Spark alike, so size alone won't settle it. The person behind the code is what differs. Dataflow Gen2 is no code or low code, built on Power Query, with ETL, M and SQL as the skill set, 150+ connectors and 300+ transformation functions. Its personas include business analysts as well as data engineers. Spark is code in a notebook or Spark job definition, with Spark (Scala, Python, Spark SQL, R) as the skill set and data engineers as the main audience.</p>
+<p>So the first question I ask a team is who fixes this at 2 AM in six months. If the answer is an analyst who lives in Power Query, a notebook is the wrong tool even if it runs faster.</p>
+<h2>Dataflow Gen2: better than its reputation, with clear limits</h2>
+<p>Fast Copy runs the copy work in parallel across several cores. It applies to CSV or Parquet files of at least 100 MB in ADLS Gen2 or Blob storage, or database sources with 5 million rows or more. If you turn on <strong>Require fast copy</strong>, the refresh stops when Fast Copy can't be used, instead of quietly running the slow path. I use that while building, because it tells you straight away which step breaks the fast path.</p>
+<p>The limits matter. On file sources, Fast Copy supports only combining files, selecting, renaming and removing columns, and changing data types; anything else means a second query that references a staged first one. It loads directly only to a Lakehouse destination. And billing reflects total time across all allocated cores, so the billed runtime is higher than the elapsed time in the refresh history.</p>
+<p>For shaping work, Microsoft's Dataflow Gen2 guidance says the Modern Evaluator has been generally available since April 2026. Partitioned compute is still in Preview and only available in Dataflow Gen2 with CI/CD, and its page is direct about cost: a partitioned run can use a similar or greater amount of CU than a sequential one, even though it finishes sooner.</p>
+<h2>Notebooks: pick the kernel by size</h2>
+<p>Microsoft's notebook selection guide suggests the Python kernel when data is under about 1 GB compressed, and for API orchestration and control-flow work. It runs on a single node that defaults to 2 vCores (1 CU) and can start at up to 64 vCores. Its benchmark summary: single-machine engines such as DuckDB and Polars are faster below about 140 MB, and at around 100 GB and above Fabric Spark with the Native Execution Engine is the fastest and most reliable engine for most workloads.</p>
+<p>The catch with the Python kernel is the Delta side. The same guide's comparison shows no V-Order for Direct Lake, no deletion vector or liquid clustering writes from the Python engines, and no auto compaction, and it warns that tables written only by Python engines collect small files and unbounded transaction logs without explicit maintenance. My rule: Python notebooks for control tables, lookups, API calls and small reference data; Spark for fact tables and anything that will grow.</p>
+<h2>Warehouse T-SQL: when the gold layer is SQL</h2>
+<p>If reporting lives in a Fabric Warehouse, T-SQL is often the cleanest place for the last mile. Microsoft's ingestion page says the <code>COPY</code> statement provides the highest data ingestion throughput, and lists <code>INSERT...SELECT</code>, <code>SELECT INTO</code> and <code>CREATE TABLE AS SELECT</code> for building tables from warehouses, lakehouses and mirrored databases in the same workspace, or from files through <code>OPENROWSET</code>.</p>
+<p>Two warnings from that page are worth pinning on the wall. Avoid singleton <code>INSERT</code> statements, because they hurt query and update performance. And if you rebuild a table by dropping the original, that drop affects the semantic model on top, including custom measures. Explicit transactions let you group several changes so they only become visible once committed.</p>
+<h2>How I'd decide on a real project</h2>
+<ol>
+<li>Name the owner of each layer first: analysts own Dataflow Gen2, engineers own notebooks, SQL developers own Warehouse code.</li>
+<li>Check size against the 1 GB line before choosing a notebook kernel.</li>
+<li>Turn on Require fast copy while building a dataflow, so a slow path fails loudly.</li>
+<li>Give every table one writing tool. Mixing tools across layers is fine; two tools writing the same table is where reconciliation gets painful.</li>
+<li>Build row-level reconciliation between source and target before you trust any of it, whichever tool does the work.</li>
+</ol>
+<p class="src">This article was first drafted on 6 December 2026 and re-checked against the sources below on 24 December 2026.</p>
+<h2>Sources</h2>
+<ul class="src"><li>Microsoft Learn, Decision guide: copy activity, Copy job, Dataflow Gen2 or Spark: <a href="https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-pipeline-dataflow-spark">https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-pipeline-dataflow-spark</a></li><li>Microsoft Learn, Dataflow Gen2 transformation guide: <a href="https://learn.microsoft.com/en-us/fabric/data-factory/decision-guide-data-transformation">https://learn.microsoft.com/en-us/fabric/data-factory/decision-guide-data-transformation</a></li><li>Microsoft Learn, Fast copy in Dataflow Gen2: <a href="https://learn.microsoft.com/en-us/fabric/data-factory/dataflows-gen2-fast-copy">https://learn.microsoft.com/en-us/fabric/data-factory/dataflows-gen2-fast-copy</a></li><li>Microsoft Learn, Partitioned compute in Dataflow Gen2 (Preview): <a href="https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-partitioned-compute">https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-partitioned-compute</a></li><li>Microsoft Learn, Choosing a notebook kernel: <a href="https://learn.microsoft.com/en-us/fabric/data-engineering/fabric-notebook-selection-guide">https://learn.microsoft.com/en-us/fabric/data-engineering/fabric-notebook-selection-guide</a></li><li>Microsoft Learn, Ingest data into the Warehouse: <a href="https://learn.microsoft.com/en-us/fabric/data-warehouse/ingest-data">https://learn.microsoft.com/en-us/fabric/data-warehouse/ingest-data</a></li></ul>
+<div class="author"><strong>About the author.</strong> <a href="/">Prabal Sharma</a> is a Senior Data Engineering Lead at Xebia in Jaipur, India, with 6+ years on Azure Databricks and Microsoft Fabric. He is a Databricks Certified Data Engineer Professional and holds Microsoft DP-700. Follow him on <a href="https://www.linkedin.com/in/sharmaprabal/" rel="me">LinkedIn</a>.</div>
+</div></main>
+<footer><div class="wrap">© 2026 Prabal Sharma · Senior Data Engineering Lead · Jaipur, India</div></footer>
+</body></html>
