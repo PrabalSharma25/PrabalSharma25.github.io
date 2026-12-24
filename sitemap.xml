@@ -2,11 +2,11 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://prabalsharma25.github.io/</loc>
-    <lastmod>2026-12-23</lastmod>
+    <lastmod>2026-12-24</lastmod>
   </url>
   <url>
     <loc>https://prabalsharma25.github.io/blog/</loc>
-    <lastmod>2026-12-23</lastmod>
+    <lastmod>2026-12-24</lastmod>
   </url>
   <url>
     <loc>https://prabalsharma25.github.io/blog/lakehouse-real-time-on-databricks.html</loc>
@@ -71,5 +71,21 @@
   <url>
     <loc>https://prabalsharma25.github.io/blog/idempotent-delta-pipelines.html</loc>
     <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://prabalsharma25.github.io/blog/fabric-v-order-by-layer.html</loc>
+    <lastmod>2026-12-24</lastmod>
+  </url>
+  <url>
+    <loc>https://prabalsharma25.github.io/blog/fabric-transformation-tool.html</loc>
+    <lastmod>2026-12-24</lastmod>
+  </url>
+  <url>
+    <loc>https://prabalsharma25.github.io/blog/fabric-spark-compute-pools.html</loc>
+    <lastmod>2026-12-24</lastmod>
+  </url>
+  <url>
+    <loc>https://prabalsharma25.github.io/blog/databricks-compute-policies.html</loc>
+    <lastmod>2026-12-24</lastmod>
   </url>
 </urlset>
